@@ -2,6 +2,7 @@ import click
 from stee.commands.init import init as init_command
 from stee.commands.fetch_hardware import fetch_hardware as fetch_hardware_command
 from stee.commands.fetch_base_image import fetch_base_image as fetch_base_image_command
+from stee.commands.prepare_image import prepare_image as prepare_image_command
 
 @click.group()
 def stee():
@@ -37,6 +38,14 @@ def fetch_base_image(step_name, hardware_type=None):
     """
     # Call the fetch_base_image function from fetch_base_image.py
     fetch_base_image_command(step_name, hardware_type)
+
+@stee.command()
+@click.option('--step_name', required=True, help="Step name.")
+def prepare_image(step_name):
+    """
+    Prepare a cloud-init image.
+    """
+    prepare_image_command(step_name)
 
 
 @stee.command()

@@ -66,7 +66,7 @@ def fetch_base_image(step_name, hardware_type=None):
     }
 
     # Define the local download directory
-    local_download_dir = Path(f"{CONF_FOLDER}/{step_name}/image/{selected_hardware}").resolve()
+    local_download_dir = Path(f"{CONF_FOLDER}/{step_name}/image/").resolve()
     os.makedirs(local_download_dir, exist_ok=True)
 
     # SSH configuration

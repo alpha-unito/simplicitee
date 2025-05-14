@@ -19,9 +19,9 @@ def create_seed_iso(user_data, meta_data, iso_path):
 
         shutil.copy(user_data, user_path)
         shutil.copy(meta_data, meta_path)
-
+        mkisofs_cmd = "genisoimage" if os.name == 'posix' else "mkisofs"
         subprocess.run([
-            "mkisofs",
+            mkisofs_cmd,
             "-output", iso_path,
             "-volid", "cidata",
             "-joliet",
@@ -75,11 +75,28 @@ def run_vm_and_wait(qcow2_image, seed_iso):
 
     return log_path
 
-if __name__ == "__main__":
-    # Hardcoded paths
-    image = f"{CONF_FOLDER}20250509152808test4/image/amd-sev-snp/base_image.qcow2"
-    user_data = f"{CONF_FOLDER}20250509152808test4/user-data"
-    meta_data = f"{CONF_FOLDER}20250509152808test4/meta-data"
+def prepare_image(step_name):
+    """
+    Prepare a cloud-init image and launch a VM.
+
+    Args:
+        step_name (str): The step name used to identify the configuration folder in CONF_FOLDER.
+    """
+    # Define paths based on the step_name
+    image = f"{CONF_FOLDER}{step_name}/image/base_image.qcow2"
+    user_data = f"{CONF_FOLDER}{step_name}/image/user-data"
+    meta_data = f"{CONF_FOLDER}{step_name}/image/meta-data"
+
+    # Check if image, user_data and meta_data files exist
+    if not os.path.exists(image):
+        print(f"Error: image file not found at {image}")
+        return
+    if not os.path.exists(user_data):
+        print(f"Error: user-data file not found at {user_data}")
+        return
+    if not os.path.exists(meta_data):
+        print(f"Error: meta-data file not found at {meta_data}")
+        return
 
     # Create a temporary seed ISO
     seed_iso_path = tempfile.mktemp(suffix=".iso")

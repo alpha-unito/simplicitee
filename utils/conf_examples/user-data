@@ -1,0 +1,25 @@
+#cloud-config
+preserve_hostname: true
+users:
+  - name: ubuntu
+    shell: /bin/bash
+    lock_passwd: false
+    plain_text_passwd: '1234'
+    sudo: ALL=(ALL) NOPASSWD:ALL
+
+packages:
+  - sed
+  - tar
+  - gzip
+  - gawk
+  - bsdmainutils
+  - grep
+  - python3
+  - python3-numpy
+  - python3-matplotlib
+
+runcmd:
+  - echo ">>> Running post-install script"
+  - echo "Cloud-init completed" > /var/log/cloud-init-done
+  - [ touch, "/home/ubuntu/a.txt" ]
+  - shutdown -h now
