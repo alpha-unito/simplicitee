@@ -19,7 +19,7 @@ def fetch_base_image(step_name, hardware_type=None):
     The function:
     - Reads the step_name file to collect available [hardware] types.
     - Uses the provided hardware_type or displays the hardware options to the user for selection.
-    - Downloads the OVMF file for the selected hardware from a remote machine.
+    - Downloads the required files for the selected hardware from a remote machine.
     """
     # Load the configuration file
     config_file_path = os.path.join(CONF_FOLDER, step_name, "conf.toml")
@@ -57,25 +57,36 @@ def fetch_base_image(step_name, hardware_type=None):
         selected_hardware = hardware_types[choice - 1]
         print(f"You selected: {selected_hardware}")
 
-    # Define the remote path to the OVMF file
-    remote_ovmf_path = f"{CURATED_IMAGES_FOLDER}{selected_hardware}/OVMF"
-    local_ovmf_path = Path(f"{CONF_FOLDER}/download/OVMF_{selected_hardware}.bin").resolve()
+    # Define the remote paths for the required files
+    remote_files = {
+        "base_image.qcow2": f"{CURATED_IMAGES_FOLDER}{selected_hardware}/start/base_image.qcow2",
+        "OVMF": f"{CURATED_IMAGES_FOLDER}{selected_hardware}/start/OVMF",
+        "initramfs.cpio.gz": f"{CURATED_IMAGES_FOLDER}{selected_hardware}/start/initramfs.cpio.gz",
+        "vmlinuz-6.9.0-snp-guest-a38297e3fb01": f"{CURATED_IMAGES_FOLDER}{selected_hardware}/start/vmlinuz-6.9.0-snp-guest-a38297e3fb01",
+    }
+
+    # Define the local download directory
+    local_download_dir = Path(f"{CONF_FOLDER}/{step_name}/image/{selected_hardware}").resolve()
+    os.makedirs(local_download_dir, exist_ok=True)
 
     # SSH configuration
     ssh_config_path = CURATED_IMAGES_CONFIG_FILE
     host_alias = CURATED_IMAGES_HOST_ALIAS
 
-    # Download the OVMF file from the remote machine
+    # Download the files from the remote machine
     try:
-        print(f"Connecting to {host_alias} to download the OVMF file...")
+        print(f"Connecting to {host_alias} to download the required files...")
         client = connect_with_jump_chain(ssh_config_path, host_alias)
         sftp = client.open_sftp()
 
-        print(f"Downloading {remote_ovmf_path} to {local_ovmf_path}...")
-        sftp.get(remote_ovmf_path, str(local_ovmf_path))
-        print(f"OVMF file downloaded successfully to {local_ovmf_path}")
+        for file_name, remote_path in remote_files.items():
+            local_path = local_download_dir / file_name
+            print(f"Downloading {remote_path} to {local_path}...")
+            sftp.get(remote_path, str(local_path))
+            print(f"{file_name} downloaded successfully to {local_path}")
 
         sftp.close()
         client.close()
+        print("All files downloaded successfully.")
     except Exception as e:
-        print(f"Error downloading OVMF file: {e}")
+        print(f"Error downloading files: {e}")
