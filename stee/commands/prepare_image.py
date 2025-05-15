@@ -67,7 +67,7 @@ def run_vm_and_wait(qcow2_image, seed_iso):
 
         try:
             process.wait()
-            print("[*] ✅ VM shutdown detected. Cloud-init complete!")
+            print("[*] VM shutdown detected. Cloud-init complete!")
         except KeyboardInterrupt:
             print("[*] Interrupted. Shutting down VM.")
             process.terminate()

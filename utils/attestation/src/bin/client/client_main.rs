@@ -147,11 +147,45 @@ fn run(args: &Args) -> Result<(), UserError> {
     let client = Client::new();
 
     //This is the first network request that we send. The VM might still be booting up, show some 
-    let wait_for_request_bar = ProgressBar::new_spinner().with_message("Waiting for attestation server").with_elapsed(Duration::from_secs(0));
+    let wait_for_request_bar = ProgressBar::new_spinner()
+    .with_message("Waiting for attestation server")
+    .with_elapsed(Duration::from_secs(0));
     wait_for_request_bar.enable_steady_tick(Duration::from_millis(100));
-    let reset_endpoint = Url::from_str(&args.server_url).whatever_context(format!("Failed to parse server url {}",&args.server_url))?.join("reset").whatever_context("failed to assemble reset endpoint URL")?;
-    client.post(reset_endpoint.clone()).send().whatever_context(format!("failed to send init request to attestation server at {:?}",reset_endpoint))?;
+
+    let reset_endpoint = Url::from_str(&args.server_url)
+        .whatever_context(format!("Failed to parse server url {}", &args.server_url))?
+        .join("reset")
+        .whatever_context("failed to assemble reset endpoint URL")?;
+
+    let mut retries = 36; // Number of retries
+    let retry_delay = Duration::from_secs(5); // Delay between retries
+
+    while retries > 0 {
+        match client.post(reset_endpoint.clone()).send() {
+            Ok(_) => {
+                break;
+            }
+            Err(_) => {
+                retries -= 1;
+                // if retries equals 0 give error
+                if retries == 0 {
+                    eprintln!("Server not ready, giving up after {} retries", 10);
+                }
+                else {
+                    eprintln!("Server not ready, retrying in {} seconds...", retry_delay.as_secs());
+                    std::thread::sleep(retry_delay);
+                }
+            }
+        }
+    }
     wait_for_request_bar.finish();
+
+    if retries == 0 {
+        return Err(UserError::Whatever {
+            message: "The server is not ready".to_string(),
+            source: None,
+        });
+    }
 
     println!("Requesting attestation report from {}", &args.server_url);
     let attestation_report: AttestationReport = client

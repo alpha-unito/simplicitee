@@ -12,6 +12,8 @@ Requirements in the local machine:
 - qemu-system-x86_64
 - genisoimage on Linux (mkisofs on Mac)
 - rust to build attestation services (`curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`)
+- cryptsetup
+- rsync
 
 ```bash
 git clone 
@@ -36,3 +38,12 @@ At this point there is an image that can run inside a machine that support the s
 
 # General advices
 If you already use cloud-init use `sudo cloud-init clean` and reboot the VM.
+
+To not run qemu as root in the csp:
+```bash
+sudo usermod -aG kvm $USER
+sudo groupadd sev
+sudo chown root:sev /dev/sev
+sudo chmod 660 /dev/sev
+sudo usermod -aG sev $USER
+```

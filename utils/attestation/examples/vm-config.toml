@@ -1,14 +1,14 @@
 # Name of the CPU generation running the VM. Relevant for selecting the correct
 # certificate chain when veryfing the attestation report
-host_cpu_family = "Milan"
+host_cpu_family = "Genoa"
 
 # Number of virtual CPUs used by the VM. As each VCPU has its own VMSA
 # this influences the launch digest in the attestation report
-vcpu_count = 1
+vcpu_count = 32
 
 # Path to the OVMF binary that should be used to boot the VM
 # Influences the launch digest in the attestation report
-ovmf_file = "<path to OVMF file used by QEMU>"
+ovmf_file = "/home/ubuntu/.stee/20250514083101/image/OVMF"
 
 # Guest-controlled SEV feature selection as defined in the SEV_FEATURES section
 # of the VMSA (Table B-4 in [1]). Since these are part of the VMSA, 
@@ -19,15 +19,15 @@ guest_features = 0x1
 
 # Path to the kernel that should get booted.
 # Influences the lauch digest in the attestation report
-kernel_file = "<path to kernel file that is passed to QEMU>"
+kernel_file = "/home/ubuntu/.stee/20250514083101/image/vmlinuz-6.9.0-snp-guest-a38297e3fb01"
 
 # Path to the initrd file that should be used for booting.
 # Influences the launch digest in the attestation report
-initrd_file = "<path to initrd file that is passed to QEMU>"
+initrd_file = "/home/ubuntu/.stee/20250514083101/image/initramfs.cpio.gz"
 
 # Kernel command-line parameters
 # Influences the launch digest in the attestation support
-kernel_cmdline = ""
+kernel_cmdline = "console=ttyS0 earlyprintk=serial root=/dev/sda boot=encrypted"
 
 # Information about security relevant configuration option that affect the
 # whole host system, e.g. if SMT or RAPL are enabled
@@ -73,7 +73,7 @@ image_id =  "00000000000000000000000000000000"
 bootloader = 3
 tee = 0
 snp = 14
-microcode = 209
+microcode = 48
 # reserved fields (do not change)
 _reserved = [0, 0, 0, 0]
 
