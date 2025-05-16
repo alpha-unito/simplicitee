@@ -5,7 +5,7 @@ from stee import CONF_FOLDER
 from utils.configuration_file import ConfigurationFile
 
 
-def init(ssh_config_path, host_name, step_name=""):
+def init(ssh_config_path, host_name, home_folder, suffix_step_name=""):
     """
     Initialize a new configuration file in the CONF_FOLDER.
 
@@ -16,16 +16,14 @@ def init(ssh_config_path, host_name, step_name=""):
     Args:
         ssh_config_path (str): Path to the SSH configuration file.
         host_name (str): Host name for the SSH connection.
-        step_name (str, optional): Optional step name (not used in file naming).
+        suffix_step_name (str, optional): Optional step suffix name (not used in file naming).
 
-    The configuration file will have the following structure:
-    [ssh_config]
-    path = STRING
-    host = STRING
+    Returns:
+        str: The timestamp used for the folder name, or None if an error occurs.
     """
     # Create a folder named with the current timestamp
     timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
-    folder_path = os.path.join(CONF_FOLDER, timestamp + step_name)
+    folder_path = os.path.join(CONF_FOLDER, timestamp + suffix_step_name)
     os.makedirs(folder_path, exist_ok=True)
 
     # Define the file name as 'conf.toml' inside the timestamp folder
@@ -37,7 +35,7 @@ def init(ssh_config_path, host_name, step_name=""):
     # Use the ConfigurationFile class to manage the TOML file
     try:
         config = ConfigurationFile(file_path)
-        config.set_ssh_config(path=ssh_config_path, host=host_name)
+        config.set_ssh_config(path=ssh_config_path, host=host_name, home=home_folder)
         print(f"Configuration file created successfully at {file_path}")
         return timestamp
     except Exception as e:

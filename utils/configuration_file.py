@@ -12,7 +12,7 @@ class ConfigurationFile:
     home = STRING
 
     [hardware]
-    types = [LIST of STRING]
+    type = STRING
 
     [vm]
     cpu_family = STRING
@@ -44,7 +44,7 @@ class ConfigurationFile:
             # Initialize the file with default structure if it doesn't exist
             self.data = {
                 "ssh_config": {"path": "", "host": "", "home": ""},
-                "hardware": {"types": []},
+                "hardware": {"type": ""},
                 "vm": {
                     "cpu_family": "",
                     "ovmf_file": "",
@@ -107,37 +107,23 @@ class ConfigurationFile:
         self._write()
 
     # Hardware Configuration Methods
-    def get_hardware_types(self):
+    def get_hardware_type(self):
         """
-        Get the list of hardware types.
+        Get the hardware type.
 
         Returns:
-            list: The [hardware.types] list from the TOML file.
+            str: The [hardware.type] value from the TOML file.
         """
-        return self.data.get("hardware", {}).get("types", [])
+        return self.data.get("hardware", {}).get("type", "")
 
-    def add_hardware_type(self, hardware_type):
+    def set_hardware_type(self, hardware_type):
         """
-        Add a hardware type to the list.
-
-        Args:
-            hardware_type (str): Hardware type to add.
-        """
-        if "hardware" not in self.data:
-            self.data["hardware"] = {"types": []}
-        if hardware_type not in self.data["hardware"]["types"]:
-            self.data["hardware"]["types"].append(hardware_type)
-        self._write()
-
-    def remove_hardware_type(self, hardware_type):
-        """
-        Remove a hardware type from the list.
+        Set the hardware type.
 
         Args:
-            hardware_type (str): Hardware type to remove.
+            hardware_type (str): The hardware type to set.
         """
-        if "hardware" in self.data and hardware_type in self.data["hardware"]["types"]:
-            self.data["hardware"]["types"].remove(hardware_type)
+        self.data["hardware"]["type"] = hardware_type
         self._write()
 
     # VM Configuration Methods
@@ -237,7 +223,6 @@ class ConfigurationFile:
         """
         return self.data.get("vm", {}).get("guest_policy", 0)
 
-    # Launch Configuration Methods
     def get_launch_config(self):
         """
         Get the launch configuration.

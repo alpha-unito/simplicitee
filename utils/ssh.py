@@ -51,7 +51,6 @@ def resolve_host_config(ssh_config_path, host_alias):
     except Exception as e:
         raise RuntimeError(f"Failed to resolve host config for '{host_alias}': {e}")
 
-# TODO : Add support for other key types (e.g., RSA, DSA, ECDSA)
 def load_private_key(key_path):
     """
     Load a private key from the specified path.
@@ -60,14 +59,19 @@ def load_private_key(key_path):
         key_path (str): Path to the private key file.
 
     Returns:
-        Ed25519Key: Loaded private key object.
+        Ed25519Key or RSAKey: Loaded private key object.
 
     Raises:
         RuntimeError: If the private key cannot be loaded.
     """
     try:
         expanded_path = Path(key_path).expanduser()
-        return paramiko.Ed25519Key(filename=str(expanded_path))
+        try:
+            # Try Ed25519 first
+            return paramiko.Ed25519Key(filename=str(expanded_path))
+        except Exception:
+            # Fallback to RSA
+            return paramiko.RSAKey(filename=str(expanded_path))
     except Exception as e:
         raise RuntimeError(f"Failed to load private key '{key_path}': {e}")
 

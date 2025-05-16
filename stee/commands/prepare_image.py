@@ -2,7 +2,9 @@ import subprocess
 import tempfile
 import os
 import shutil
-from stee import CONF_FOLDER
+import threading
+import time
+from stee import CONF_FOLDER, IMAGE_FOLDER
 
 def create_seed_iso(user_data, meta_data, iso_path):
     """
@@ -29,7 +31,21 @@ def create_seed_iso(user_data, meta_data, iso_path):
             tempdir
         ], check=True)
 
-def run_vm_and_wait(qcow2_image, seed_iso):
+def tail_cloud_init(log_path):
+    """
+    Continuously read the log file and print lines containing 'cloud-init'.
+    """
+    with open(log_path, "r") as f:
+        f.seek(0, os.SEEK_END)  # Go to the end of file
+        while True:
+            line = f.readline()
+            if line:
+                if "cloud-init" in line:
+                    print("[cloud-init]", line.strip())
+            else:
+                time.sleep(0.5)
+
+def run_vm_and_wait(qcow2_image, seed_iso, ncpu="", memory="4096"):
     """
     Launch a VM with the given qcow2 image and seed ISO, and wait for it to complete.
 
@@ -46,8 +62,8 @@ def run_vm_and_wait(qcow2_image, seed_iso):
 
     cmd = [
         "qemu-system-x86_64",
-        "-m", "4096",
-        "-smp", "16",
+        "-m", memory,
+        "-smp", ncpu,
         "-hda", qcow2_image,
         "-cdrom", seed_iso,
         "-net", "nic",
@@ -55,7 +71,11 @@ def run_vm_and_wait(qcow2_image, seed_iso):
         "-nographic",
     ]
 
-    print(f"[*] Launching VM... Logs will be saved to {log_path}")
+    print(f"Launching VM... Logs will be saved to {log_path}")
+
+    # Start tailing cloud-init lines in a background thread
+    tail_thread = threading.Thread(target=tail_cloud_init, args=(log_path,), daemon=True)
+    tail_thread.start()
 
     with open(log_path, "wb") as log:
         process = subprocess.Popen(
@@ -67,15 +87,15 @@ def run_vm_and_wait(qcow2_image, seed_iso):
 
         try:
             process.wait()
-            print("[*] VM shutdown detected. Cloud-init complete!")
+            print("VM shutdown detected. Cloud-init complete!")
         except KeyboardInterrupt:
-            print("[*] Interrupted. Shutting down VM.")
+            print("Interrupted. Shutting down VM.")
             process.terminate()
             process.wait()
 
     return log_path
 
-def prepare_image(step_name):
+def prepare_image(step_name, ncpu="", memory="4096"):
     """
     Prepare a cloud-init image and launch a VM.
 
@@ -83,9 +103,9 @@ def prepare_image(step_name):
         step_name (str): The step name used to identify the configuration folder in CONF_FOLDER.
     """
     # Define paths based on the step_name
-    image = f"{CONF_FOLDER}{step_name}/image/base_image.qcow2"
-    user_data = f"{CONF_FOLDER}{step_name}/image/user-data"
-    meta_data = f"{CONF_FOLDER}{step_name}/image/meta-data"
+    image = f"{CONF_FOLDER}{step_name}/{IMAGE_FOLDER}base_image.qcow2"
+    user_data = f"{CONF_FOLDER}{step_name}/{IMAGE_FOLDER}user-data"
+    meta_data = f"{CONF_FOLDER}{step_name}/{IMAGE_FOLDER}meta-data"
 
     # Check if image, user_data and meta_data files exist
     if not os.path.exists(image):
@@ -99,9 +119,11 @@ def prepare_image(step_name):
         return
 
     # Create a temporary seed ISO
+    print("Creating seed ISO...")
     seed_iso_path = tempfile.mktemp(suffix=".iso")
     create_seed_iso(user_data, meta_data, seed_iso_path)
 
     # Run the VM and wait for it to complete
-    log_path = run_vm_and_wait(image, seed_iso_path)
-    print(f"[*] VM logs saved to: {log_path}")
+    print("Running VM with cloud-init...")
+    log_path = run_vm_and_wait(image, seed_iso_path, ncpu=ncpu, memory=memory)
+    print(f"VM logs saved to: {log_path}")

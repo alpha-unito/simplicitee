@@ -1,9 +1,10 @@
 import click
 from stee.commands.init import init as init_command
-from stee.commands.fetch_hardware import fetch_hardware as fetch_hardware_command
+from stee.commands.fetch_available_configuration import fetch_available_configuration as fetch_available_configuration_command
 from stee.commands.fetch_base_image import fetch_base_image as fetch_base_image_command
 from stee.commands.prepare_image import prepare_image as prepare_image_command
 from stee.commands.encrypt_vm import encrypt_vm as encrypt_vm_command
+from stee.commands.move_vm import move_vm as move_vm_command
 from stee.commands.deploy_vm import deploy_vm as deploy_vm_command
 
 @click.group()
@@ -12,60 +13,50 @@ def stee():
 
 @stee.command()
 @click.option('--ssh_config_path', required=True, type=click.Path(exists=True), help="Path to the SSH config file.")
-@click.option('--host_name', required=True, help="Host name.")
-@click.option('--step_name', default="", help="Optional step name.")
-def init(ssh_config_path, host_name, step_name):
+@click.option('--host_name', required=True, help="Hostname in the config file.")
+@click.option('--home_folder', required=True, help="Home folder for the SSH connection.")
+@click.option('--suffix_step_name', default="", help="Optional step suffix name.")
+def init(ssh_config_path, host_name, home_folder, suffix_step_name):
     """
-    Initialize the step configuration.
+    Initialize the step configuration file.
     """
-    # Call the init function from init.py
-    init_command(ssh_config_path, host_name, step_name)
+    init_command(ssh_config_path, host_name, home_folder, suffix_step_name)
 
 @stee.command()
 @click.option('--step_name', required=True, help="Step name.")
-def fetch_hardware(step_name):
+@click.option('--default', is_flag=True, help="Use default configuration without user prompt.")
+def fetch_available_configuration(step_name, default=False):
     """
-    Fetch hardware information.
+    Fetch available configuration information.
     """
-    # Call the fetch_hardware function from fetch_hardware.py
-    fetch_hardware_command(step_name)
+    fetch_available_configuration_command(step_name, default=default)
 
 
 @stee.command()
 @click.option('--step_name', required=True, help="Step name.")
-@click.option("--hardware_type", default=None, help="Specify the hardware type directly to skip user prompt.")
-def fetch_base_image(step_name, hardware_type=None):
+def fetch_base_image(step_name):
     """
-    Fetch base image and OVMF for hardware specified on step_name.
+    Fetch base image, kernel, initramfs and OVMF for the hardware specified in step_name.
     """
     # Call the fetch_base_image function from fetch_base_image.py
-    fetch_base_image_command(step_name, hardware_type)
+    fetch_base_image_command(step_name)
 
 @stee.command()
 @click.option('--step_name', required=True, help="Step name.")
-def prepare_image(step_name):
+@click.option('--ncpu', default="", help="Number of CPUs to allocate for the VM.")
+@click.option('--memory', default="4096", help="Amount of memory to allocate for the VM in MB.")
+def prepare_image(step_name, ncpu="", memory="4096"):
     """
     Prepare a cloud-init image.
     """
-    prepare_image_command(step_name)
-
-@stee.command()
-@click.option('--step_name', required=True, help="Step name.")
-@click.option('--luks_password', required=True, help="LUKS password for encryption.")
-@click.option('--output_image', default=None, help="Output image name.")
-def encrypt_vm(step_name, luks_password, output_image=None):
-    """
-    Encrypt a VM image.
-    """
-    encrypt_vm_command(step_name, luks_password, output_image)
-
+    prepare_image_command(step_name, ncpu=ncpu, memory=memory)
 
 @stee.command()
 @click.option('--ssh_config_path', required=True, type=click.Path(exists=True), help="Path to the SSH config file.")
 @click.option('--host_name', required=True, help="Host name.")
-@click.option('--step_name', required=True, help="Step name.")
-@click.option('--hardware_type', default=None, help="Specify the hardware type directly to skip user prompt.")
-def prepare_new(ssh_config_path, host_name, step_name, hardware_type):
+@click.option('--home_folder', required=True, help="Home folder for the SSH connection.")
+@click.option('--suffix_step_name', default="", help="Optional step suffix name.")
+def design_vm(ssh_config_path, host_name, home_folder, suffix_step_name):
     """
     Run all commands sequentially: init, fetch-hardware, and fetch-base-image.
 
@@ -77,24 +68,43 @@ def prepare_new(ssh_config_path, host_name, step_name, hardware_type):
     """
     # Step 1: Initialize the configuration
     print("Running init command...")
-    timestamp =init_command(ssh_config_path, host_name, step_name)
+    timestamp = init_command(ssh_config_path, host_name, home_folder, suffix_step_name)
+    if not timestamp:
+        print("Initialization failed. Exiting.")
+        return
+    step_name = timestamp + suffix_step_name
 
-    # Step 2: Fetch hardware information
-    print("Running fetch-hardware command...")
-    fetch_hardware_command(timestamp + step_name)
+    # Step 2: Fetch available configuration
+    print("Running fetch-available-configuration command...")
+    fetch_available_configuration_command(step_name, default=True)
 
     # Step 3: Fetch base image
     print("Running fetch-base-image command...")
-    fetch_base_image_command(timestamp + step_name, hardware_type)
+    fetch_base_image_command(step_name)
 
+@stee.command()
+@click.option('--step_name', required=True, help="Step name.")
+@click.option('--luks_password', required=True, help="LUKS password for encryption.")
+def encrypt_vm(step_name, luks_password):
+    """
+    Encrypt a VM image.
+    """
+    encrypt_vm_command(step_name, luks_password)
 
+@stee.command()
+@click.option('--step_name', required=True, help="Step name.")
+def move_vm(step_name):
+    """
+    Move the VM image on the remote machine.
+    """
+    move_vm_command(step_name)
 
 @stee.command()
 @click.option('--step_name', required=True, help="Step name.")
 @click.option('--luks_password', required=True, help="LUKS password for encryption.")
 def deploy_vm(step_name, luks_password):
     """
-    Encrypt a VM image.
+    Deploy a VM image.
     """
     deploy_vm_command(step_name, luks_password)
 
