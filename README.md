@@ -1,46 +1,86 @@
 # SimpliciTEE
+SimpliciTEE is an intermediary tool between the user and a cloud provider. Its aim is to hide to the user the complexity of the confidential computing techinque that are used to protect sensitive computation. It is designed to work with Workflow Management Systems (WMSs) in order to get the end-to-end confidentiality in complex scientific worklfow.
 
-# Config host (cloud)
+In this repository is presented a Proof-Of-Concept of SimpliciTEE. This POC is able to works with confidential AMD SEV virtual machine. In the future, the idea is to extend and generalized for other confidential architecture like Intel TDX VM and process-based Intel SGX.
 
-# Create base CVM
-As already done of systex-ae
+# Tested configuration
+Linux
 
-# How to install
-Requirements in the local machine:
+# Cloud configuration requirements
+In order to run a confidential application, it is necessary that the remote location (i.e., the Cloud Service Provider) provides the confidential setup. The CSP must install confidential hardware (e.g., AMD SEV-SNP CPUs).
+
+Furthermore for each enabled `USER`, the CSP has to provide a `/etc/stee/USER/available_configuration.toml` configuration file that specify the available option like that:
+```toml
+[hardware]
+type = ["amd-sev-snp", "amd-sev-es", "amd-sev"]
+
+[vm]
+cpu_family = "Genoa"
+vcpu_count = [16, 2, 4, 8, 32]
+guest_policy = 0x30000
+kernel_cmdline = "console=ttyS0 earlyprintk=serial root=/dev/sda boot=encrypted"
+
+[launch]
+hypervisor = "qemu-system-x86_64"
+memory = [16384, 4096, 8192, 32768]
+
+[launch.network]
+type = "bridge"
+ip_address = [ "192.168.122.101", "192.168.122.102" ]
+```
+
+SimpliciTEE will help the user during the design phase to setup the VM options in an easy interactive way, or taking defualt values.
+
+# Local requiremenst
+SimpliciTEE will run locally in respect to the user. So the user machine needs a list of tool to prepare, build and manage the confidential VM:
 - python3
 - python3.10-venv
 - qemu-system-x86_64
-- genisoimage on Linux (mkisofs on Mac)
+- genisoimage
 - rust to build attestation services (`curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`)
 - cryptsetup
 - rsync
 - nbd
 
+After the installation of the required tools, it is possible to build SimpliciTEE by starting from the current GitHub repository:
 ```bash
-git clone 
+git clone git@github.com:lorenzobrescia/simplicitee.git
+cd simplicitee
+git checkout hack-stee
 python3 -m venv ~/.virtualenvs/stee
+source ~/.virtualenvs/stee/bin/activate
 pip install -r requirements.txt
 pip install .
+cd utils/attestation
+cargo build
 ```
 
 # How to use: design phase
-You can run commands one by one as follows:
+In this phase the user prepares the VM to be executed in a confidential setting.
+
+The first command initializes the local folder (in `~/.stee`) for the step. The identification name is the timestamp of the execution of the following command. It is possible also to append a suffix name with `--suffix_step_name` option. This command creates a `conf.toml` file that will contain all the informations to execute the application in a remote environment. SSH is used to access the remote machine, and an arbitrary SSH config file is given with `--ssh_config_path`. The `--host_name` option specifies which is the host to connect in the SSH config file, and the `--home_folder` indicates which is the folder where operate in the remote machine.
 ```bash
 stee init --ssh_config_path ~/.ssh/config --host_name santis-2.maas --home_folder /home/ubuntu/csp_home
+```
 
+Once the `conf.toml` is inizialized in the right folder, it is necessary to fetch the configuration availbale in the remote machine. For this aim, the remote CSP provides a `/etc/stee/USER/available_configuration.toml`. The user has two option, the former is to give just the `--step_name` option and select iteratively all the options. The latter is to use the `--default` flag that select automatically the first option given by the CSP.
+```bash
 stee fetch-available-configuration --step_name 20250516074552
 # or use
 stee fetch-available-configuration --step_name 20250516074552 --default
+```
 
+At this point the user can fetch a prebuilt base image, that is able to run as confidential, from a remote curated catalog. During this phase are fetched also a curated OVMF and iniramfs that will be used to make the attestation during the boot. All these files will be placed inside `~/.stee/STEP_ID/image` folder.
+```bash
 stee fetch-base-image --step_name 20250516074552
 ```
 
-The four commands above can be replaced with:
+**Note:** the four commands above can be replaced with:
 ```bash
 stee design-vm  --ssh_config_path ~/.ssh/config --host_name santis-2.maas --home_folder /home/ubuntu/csp_home
 ```
 
-Now you have to configure the base image for the workload that you want to run. To do that you can launch qemu locally and prepare the image manually.
+Now you have to configure the base image for the workload that you want to run. To do that you can launch `qemu` locally and prepare the image manually.
 ```bash
 qemu-system-x86_64 \
     -m 4096 \
@@ -50,18 +90,17 @@ qemu-system-x86_64 \
     -net user
 ```
 
-Otherwise you can automatically configure the VM using cloud-init. You have to define user-data and meta-data inside image/ of the step. Finally tou have to run:
+Otherwise you can automatically configure the VM using `cloud-init`. You have to define `user-data` and `meta-data` inside `image/` of the step. Finally you have to run and wait the end of the execution of this command:
 ```bash
 stee prepare-image --step_name 20250516074552 --ncpu 4 --memory 4096
 ```
-At this point there is an image that can run inside a machine that support the selected hardware (for instance AMD SEV-SNP)
 
-To guarentee an end-to-end protection, it is also necessary protect data at-rest. We provide a simple command that encrypt with LUKS full-disk encryption by using a user chosen password.
+At this point there is an image that can run inside a machine that support the selected hardware (for instance AMD SEV-SNP). To guarentee an end-to-end protection, it is also necessary protect data at-rest. We provide a simple command that encrypt with LUKS full-disk encryption by using a user chosen password. This will create `encrypted.qcow2` inside the `image` folder of the step.
 ```bash
 stee encrypt-vm --step_name 20250516074552 --luks_password 123456
 ```
 
-Finally you can move th VM to the remote location
+Finally you can move th VM to the remote location with:
 ```bash
 stee move-vm --step_name 20250516074552
 ```
@@ -72,7 +111,7 @@ To start, attest and unlock the VM on the remote machine
 stee deploy-vm --step_name 20250516074552 --luks_password 123456
 ```
 
-# General advices
+### General secondary advices
 If you already use cloud-init use `sudo cloud-init clean` and reboot the VM.
 
 To not run qemu as root in the csp:
