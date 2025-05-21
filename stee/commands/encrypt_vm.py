@@ -13,7 +13,7 @@ def run_command(command, input_data=None):
         print(f"Error: Command '{' '.join(command)}' failed with error: {e}")
         sys.exit(1)
 
-def clean_up(src_folder, dst_folder, src_device, dst_device):
+def clean_up(src_folder, dst_folder, src_device, dst_device, step_name):
     """Clean up temporary mounts and devices."""
     print("Cleaning up...")
     try:
@@ -25,7 +25,7 @@ def clean_up(src_folder, dst_folder, src_device, dst_device):
             run_command(["sudo", "umount", "-q", dst_folder])
         if os.path.exists("/dev/mapper/luks_root"):
             print("Closing LUKS device")
-            run_command(["sudo", "cryptsetup", "luksClose", "luks_root"])
+            run_command(["sudo", "cryptsetup", "luksClose", f"luks_root_{step_name}"])
         if src_device:
             print(f"Disconnecting {src_device}")
             run_command(["sudo", "qemu-nbd", "--disconnect", src_device])
@@ -38,6 +38,11 @@ def clean_up(src_folder, dst_folder, src_device, dst_device):
 def initialize_nbd(src_image, dst_image):
     """Initialize NBD devices for source and destination images."""
     run_command(["sudo", "modprobe", "nbd", "max_part=8"])
+
+    # filepath: /home/ubuntu/simplicitee/stee/commands/encrypt_vm.py
+    for nbd in ["/dev/nbd0", "/dev/nbd1"]:
+        subprocess.run(["sudo", "qemu-nbd", "--disconnect", nbd], check=False)
+
     src_device = "/dev/nbd0"
     dst_device = "/dev/nbd1"
     run_command(["sudo", "qemu-nbd", "--connect", src_device, src_image])
@@ -113,4 +118,4 @@ def encrypt_vm(step_name, luks_password):
 
         print(f"Success! Encrypted disk image created at {output_image}")
     finally:
-        clean_up(src_folder, dst_folder, src_device, dst_device)
+        clean_up(src_folder, dst_folder, src_device, dst_device, step_name)

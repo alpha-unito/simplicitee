@@ -137,7 +137,7 @@ def launch_remote_vm(step_name):
 
     if not all([ssh_config_path, remote_host, remote_home, hypervisor, memory, vcpu_count, ovmf_file, kernel_file, initrd_file, kernel_cmdline]):
         print("Configuration is incomplete. Ensure all required fields are set in the TOML file.")
-        return
+        return False
 
     # Construct the command to launch the VM
     command = (
@@ -168,6 +168,7 @@ def launch_remote_vm(step_name):
             check=True
         )
         print("VM launched successfully.")
+        return True
     except subprocess.CalledProcessError as e:
         print(f"Error launching VM: {e}")
 
@@ -212,6 +213,8 @@ def deploy_vm(step_name, password):
     if local_port is None or process is None:
         print("Failed to start SSH tunnel. Exiting deployment.")
         return
-    launch_remote_vm(step_name)
+    if not launch_remote_vm(step_name):
+        print("Failed to launch remote VM. Exiting deployment.")
+        return
     attest_vm(step_name, local_port, password, vm_config_file_path)
     stop_ssh_tunnel(process)

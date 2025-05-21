@@ -6,6 +6,8 @@ from stee.commands.prepare_image import prepare_image as prepare_image_command
 from stee.commands.encrypt_vm import encrypt_vm as encrypt_vm_command
 from stee.commands.move_vm import move_vm as move_vm_command
 from stee.commands.deploy_vm import deploy_vm as deploy_vm_command
+from stee.commands.teardown_vm import teardown_vm as teardown_vm_command
+from stee.commands.teardown_vm import execute_on_vm as execute_on_vm_command
 
 @click.group()
 def stee():
@@ -108,6 +110,22 @@ def deploy_vm(step_name, luks_password):
     """
     deploy_vm_command(step_name, luks_password)
 
+@stee.command()
+@click.option('--step_name', required=True, help="Step name.")
+def teardown_vm(step_name):
+    """
+    Execute a command on the VM.
+    """
+    teardown_vm_command(step_name)
+
+@stee.command()
+@click.option('--step_name', required=True, help="Step name.")
+@click.option('--command', required=True, help="Command to execute on the VM.")
+def execute_on_vm(step_name, command):
+    """
+    Execute a command on the VM.
+    """
+    execute_on_vm_command(step_name, command)
 
 if __name__ == '__main__':
     stee()

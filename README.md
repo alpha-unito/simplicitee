@@ -65,14 +65,14 @@ stee init --ssh_config_path ~/.ssh/config --host_name santis-2.maas --home_folde
 
 Once the `conf.toml` is inizialized in the right folder, it is necessary to fetch the configuration availbale in the remote machine. For this aim, the remote CSP provides a `/etc/stee/USER/available_configuration.toml`. The user has two option, the former is to give just the `--step_name` option and select iteratively all the options. The latter is to use the `--default` flag that select automatically the first option given by the CSP.
 ```bash
-stee fetch-available-configuration --step_name 20250516074552
+stee fetch-available-configuration --step_name 20250521084621
 # or use
-stee fetch-available-configuration --step_name 20250516074552 --default
+stee fetch-available-configuration --step_name 20250521084621 --default
 ```
 
 At this point the user can fetch a prebuilt base image, that is able to run as confidential, from a remote curated catalog. During this phase are fetched also a curated OVMF and iniramfs that will be used to make the attestation during the boot. All these files will be placed inside `~/.stee/STEP_ID/image` folder.
 ```bash
-stee fetch-base-image --step_name 20250516074552
+stee fetch-base-image --step_name 20250521084621
 ```
 
 **Note:** the four commands above can be replaced with:
@@ -82,33 +82,38 @@ stee design-vm  --ssh_config_path ~/.ssh/config --host_name santis-2.maas --home
 
 Now you have to configure the base image for the workload that you want to run. To do that you can launch `qemu` locally and prepare the image manually.
 ```bash
-qemu-system-x86_64 \
-    -m 4096 \
-    -smp 4 \
-    -hda base_image.qcow2 \
-    -net nic \
-    -net user
+qemu-system-x86_64 -m 4096 -smp 4 -hda base_image.qcow2 -net nic -net user -nographic
 ```
 
 Otherwise you can automatically configure the VM using `cloud-init`. You have to define `user-data` and `meta-data` inside `image/` of the step. Finally you have to run and wait the end of the execution of this command:
 ```bash
-stee prepare-image --step_name 20250516074552 --ncpu 4 --memory 4096
+stee prepare-image --step_name 20250521084621 --ncpu 4 --memory 4096
 ```
 
 At this point there is an image that can run inside a machine that support the selected hardware (for instance AMD SEV-SNP). To guarentee an end-to-end protection, it is also necessary protect data at-rest. We provide a simple command that encrypt with LUKS full-disk encryption by using a user chosen password. This will create `encrypted.qcow2` inside the `image` folder of the step.
 ```bash
-stee encrypt-vm --step_name 20250516074552 --luks_password 123456
+stee encrypt-vm --step_name 20250521084621 --luks_password 1234
 ```
 
 Finally you can move th VM to the remote location with:
 ```bash
-stee move-vm --step_name 20250516074552
+stee move-vm --step_name 20250521084621
 ```
 
 # How to use: runtime phase
 To start, attest and unlock the VM on the remote machine
 ```bash
-stee deploy-vm --step_name 20250516074552 --luks_password 123456
+stee deploy-vm --step_name 20250521084621 --luks_password 1234
+```
+
+To shutdown the VM
+```bash
+stee teardown-vm --step_name 20250521084621
+```
+
+To execute an arbitrary command in the VM
+```bash
+stee execute-on-vm --step_name 20250521084621 --command "ls -la"
 ```
 
 ### General secondary advices

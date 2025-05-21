@@ -7,6 +7,8 @@ users:
     lock_passwd: false
     plain_text_passwd: '1234'
     sudo: ALL=(ALL) NOPASSWD:ALL
+    ssh_authorized_keys:
+      - ssh-rsa AAAAB3NzaC1yc2EAAAABIwAAAQEAr...your_public_key_here... user@example.com
 
 packages:
   - sed
