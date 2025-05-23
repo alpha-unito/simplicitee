@@ -87,7 +87,7 @@ def fetch_available_configuration(step_name, default=False):
 
     # Update launch.network section
     network_section = launch_section.get("network", {})
-    for key in ["type", "ip_address"]:
+    for key in ["type"]:
         value = network_section.get(key)
         if value is not None:
             config.data["launch"]["network"][key] = choose_option(f"launch.network.{key}", value)
@@ -95,23 +95,3 @@ def fetch_available_configuration(step_name, default=False):
     # Save the updated configuration
     config._write()
     print(f"Configuration updated in {config_file_path}")
-
-    # # Get the IP address from the config (after update)
-    # launch_network = config.data.get("launch", {}).get("network", {})
-    # ip_address = launch_network.get("ip_address")
-    # if ip_address:
-    #     ssh_config_block = (
-    #         f"\nHost {step_name}\n"
-    #         f"    HostName {ip_address}\n"
-    #         f"    User ubuntu\n"
-    #         f"    ProxyJump {ssh_config.get('host')}\n"
-    #         f"    IdentityFile ~/.ssh/id_ed25519\n"
-    #         f"    IdentitiesOnly yes\n"
-    #         f"    ForwardAgent no\n"
-    #         f"    StrictHostKeyChecking no\n"
-    #     )
-    #     with open(ssh_config_path, "a") as ssh_conf:
-    #         ssh_conf.write(ssh_config_block)
-    #     print(f"SSH config for '{step_name}' appended to {ssh_config_path}")
-    # else:
-    #     print("Warning: No 'ip_address' found in launch.network, SSH config not updated.")

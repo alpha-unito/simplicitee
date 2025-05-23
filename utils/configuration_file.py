@@ -30,6 +30,7 @@ class ConfigurationFile:
     [launch.network]
     type = STRING
     ip_address = STRING
+    mac_address = STRING
     """
 
     def __init__(self, file_name):
@@ -59,7 +60,8 @@ class ConfigurationFile:
                     "memory": 0,
                     "network": {
                         "type": "",
-                        "ip_address": ""
+                        "ip_address": "",
+                        "mac_address": ""
                     }
                 }
             }
@@ -231,7 +233,7 @@ class ConfigurationFile:
             dict: The [launch] section of the TOML file.
         """
         return self.data.get("launch", {})
-    def set_launch_config(self, hypervisor, memory, network_type, ip_address):
+    def set_launch_config(self, hypervisor, memory, network_type, ip_address, mac_address):
         """
         Set the launch configuration.
         Args:
@@ -239,13 +241,15 @@ class ConfigurationFile:
             memory (int): Memory size in MB.
             network_type (str): Network type.
             ip_address (str): IP address for the VM.
+            mac_address (str): MAC address for the VM.
         """
         self.data["launch"] = {
             "hypervisor": hypervisor,
             "memory": memory,
             "network": {
                 "type": network_type,
-                "ip_address": ip_address
+                "ip_address": ip_address,
+                "mac_address": mac_address
             }
         }
         self._write()
@@ -281,6 +285,14 @@ class ConfigurationFile:
             str: The [launch.network].ip_address value.
         """
         return self.data.get("launch", {}).get("network", {}).get("ip_address", "")
+
+    def get_launch_network_mac_address(self):
+        """
+        Get the launch network MAC address.
+        Returns:
+            str: The [launch.network].mac_address value.
+        """
+        return self.data.get("launch", {}).get("network", {}).get("mac_address", "")
 
     # Utility Method
     def print_file(self):

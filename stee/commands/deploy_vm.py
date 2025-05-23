@@ -2,9 +2,10 @@ import os
 import toml
 import subprocess
 import socket
+import re
 from utils.configuration_file import ConfigurationFile
-from utils.ssh import connect_with_jump_chain
-from stee import CONF_FOLDER, IMAGE_FOLDER, PROJECT_ROOT
+from utils.ssh import connect_with_jump_chain, resolve_host_config, execute_remote_command
+from stee import CONF_FOLDER, IMAGE_FOLDER, PROJECT_ROOT, CPS_STEE_FOLDER
 
 def create_vm_configuration_file(step_name):
     """
@@ -68,7 +69,26 @@ def start_ssh_tunnel(step_name, remote_port=80):
     # Extract SSH and network configuration details
     ssh_config_path = ssh_config.get("path")
     remote_host = ssh_config.get("host")
-    remote_ip = network_config.get("ip_address")
+
+    # Set launch.network.ip_address and launch.network.mac_address by executing remote script
+    host_cfg = resolve_host_config(ssh_config_path, remote_host)
+    user = host_cfg.get('user')
+    get_ip_script_path = f"{CPS_STEE_FOLDER}{user}/.get_ip.sh"
+    get_ip_command = f"bash {get_ip_script_path}"
+    mac_ip_output = execute_remote_command(ssh_config_path, remote_host, get_ip_command).strip()
+    # in mac ip_output is like 52:54:00:12:34:58 192.168.122.102 split in mac and ip
+    mac_output = mac_ip_output.split(" ")[0]
+    ip_output = mac_ip_output.split(" ")[1]
+    # Check for error or invalid IP address
+    ip_regex = r"^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$"
+    if ip_output.lower().startswith("error") or not re.match(ip_regex, ip_output):
+        print(f"Failed to get valid IP address: {ip_output}")
+        return False
+    config.data.setdefault("launch", {}).setdefault("network", {})["ip_address"] = ip_output
+    config.data.setdefault("launch", {}).setdefault("network", {})["mac_address"] = mac_output
+    config._write()
+
+    remote_ip = ip_output
 
     if not ssh_config_path or not remote_host or not remote_ip:
         print("SSH or network configuration is incomplete. Ensure 'path', 'host', and 'ip_address' are set in the TOML file.")
@@ -134,6 +154,7 @@ def launch_remote_vm(step_name):
     kernel_file = os.path.basename(vm_config.get("kernel_file"))
     initrd_file = os.path.basename(vm_config.get("initrd_file"))
     kernel_cmdline = vm_config.get("kernel_cmdline")
+    mac_output = config.data.get("launch", {}).get("network", {}).get("mac_address")
 
     if not all([ssh_config_path, remote_host, remote_home, hypervisor, memory, vcpu_count, ovmf_file, kernel_file, initrd_file, kernel_cmdline]):
         print("Configuration is incomplete. Ensure all required fields are set in the TOML file.")
@@ -144,7 +165,7 @@ def launch_remote_vm(step_name):
         f"{hypervisor} -enable-kvm -cpu EPYC-v4 -machine q35 -smp {vcpu_count} -m {memory}M -no-reboot "
         f"-bios {remote_home}/{step_name}/{ovmf_file} "
         f"-netdev bridge,id=vmnic1,br=virbr0 "
-        f"-device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic1,romfile=,mac=52:54:00:12:34:57 "
+        f"-device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic1,romfile=,mac={mac_output} "
         f"-drive file={remote_home}/{step_name}/encrypted.qcow2,if=none,id=disk0,format=qcow2 "
         f"-device virtio-scsi-pci,id=scsi0,disable-legacy=on,iommu_platform=true "
         f"-device scsi-hd,drive=disk0,bootindex=1 "

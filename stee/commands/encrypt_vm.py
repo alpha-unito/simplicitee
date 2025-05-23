@@ -23,7 +23,7 @@ def clean_up(src_folder, dst_folder, src_device, dst_device, step_name):
         if os.path.ismount(dst_folder):
             print(f"Unmounting {dst_folder}")
             run_command(["sudo", "umount", "-q", dst_folder])
-        if os.path.exists("/dev/mapper/luks_root"):
+        if os.path.exists(f"/dev/mapper/luks_root_{step_name}"):
             print("Closing LUKS device")
             run_command(["sudo", "cryptsetup", "luksClose", f"luks_root_{step_name}"])
         if src_device:
