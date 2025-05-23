@@ -8,10 +8,19 @@ from stee.commands.move_vm import move_vm as move_vm_command
 from stee.commands.deploy_vm import deploy_vm as deploy_vm_command
 from stee.commands.teardown_vm import teardown_vm as teardown_vm_command
 from stee.commands.teardown_vm import execute_on_vm as execute_on_vm_command
+from stee.commands.benchmark.boot import benchmark_vm as benchmark_vm_command
+from stee.commands.benchmark.boot import benchmark_non_confidential_vm as benchmark_non_confidential_vm_command
 
 @click.group()
 def stee():
     pass
+
+@click.group()
+def test():
+    """Test-related commands."""
+    pass
+
+stee.add_command(test)
 
 @stee.command()
 @click.option('--ssh_config_path', required=True, type=click.Path(exists=True), help="Path to the SSH config file.")
@@ -121,11 +130,31 @@ def teardown_vm(step_name):
 @stee.command()
 @click.option('--step_name', required=True, help="Step name.")
 @click.option('--command', required=True, help="Command to execute on the VM.")
-def execute_on_vm(step_name, command):
+@click.option('--test', is_flag=True, help="Run in test mode.")
+def execute_on_vm(step_name, command, test=False):
     """
     Execute a command on the VM.
     """
-    execute_on_vm_command(step_name, command)
+    execute_on_vm_command(step_name, command, test=test)
+
+@test.command()
+@click.option('--step_name', required=True, help="Step name.")
+@click.option('--luks_password', required=True, help="LUKS password for encryption.")
+@click.option('--iterations', default=10, help="Number of iterations for benchmarking.")
+def benchmark_vm(step_name, luks_password, iterations=10):
+    """
+    Deploy a VM image and take startup time.
+    """
+    benchmark_vm_command(step_name, luks_password, iterations=iterations)
+
+@test.command()
+@click.option('--step_name', required=True, help="Step name.")
+@click.option('--iterations', default=10, help="Number of iterations for benchmarking.")
+def benchmark_non_confidential_vm(step_name, iterations=10):
+    """
+    Deploy a non-confidential VM image and take startup time.
+    """
+    benchmark_non_confidential_vm_command(step_name, iterations=iterations)
 
 if __name__ == '__main__':
     stee()

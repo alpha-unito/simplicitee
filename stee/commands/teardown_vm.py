@@ -3,7 +3,7 @@ import subprocess
 from utils.configuration_file import ConfigurationFile
 from stee import CONF_FOLDER
 
-def execute_on_vm(step_name, command):
+def execute_on_vm(step_name, command, test=False):
     """
     Execute a shell command on the remote VM over SSH.
 
@@ -25,13 +25,25 @@ def execute_on_vm(step_name, command):
         print("SSH or network configuration is incomplete. Ensure 'path', 'host', and 'ip_address' are set in the TOML file.")
         return
 
-    ssh_command = [
-        "ssh",
-        "-F", ssh_config_path,
-        "-J", jump_host,
-        f"ubuntu@{vm_ip}",
-        command
-    ]
+    # if test is true add -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null to the ssh command
+    if test:
+        ssh_command = [
+            "ssh",
+            "-F", ssh_config_path,
+            "-J", jump_host,
+            "-o", "StrictHostKeyChecking=no",
+            "-o", "UserKnownHostsFile=/dev/null",
+            f"ubuntu@{vm_ip}",
+            command
+        ]
+    else:
+        ssh_command = [
+            "ssh",
+            "-F", ssh_config_path,
+            "-J", jump_host,
+            f"ubuntu@{vm_ip}",
+            command
+        ]
 
     try:
         print(f"Executing command on VM: {' '.join(ssh_command)}")
@@ -40,8 +52,11 @@ def execute_on_vm(step_name, command):
         # Only print error for non-shutdown commands
         if command.startswith("sudo shutdown") and e.returncode == 255:
             print("VM has been shut down successfully.")
+            return True
         else:
             print(f"Error executing command on VM: {e}")
+            return False
+    return True
 
 def teardown_vm(step_name):
-    execute_on_vm(step_name, "sudo shutdown -h now")
+    return execute_on_vm(step_name, "sudo shutdown -h now", test=True)

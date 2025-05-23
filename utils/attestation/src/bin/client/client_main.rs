@@ -158,7 +158,7 @@ fn run(args: &Args) -> Result<(), UserError> {
         .whatever_context("failed to assemble reset endpoint URL")?;
 
     let mut retries = 36; // Number of retries
-    let retry_delay = Duration::from_secs(5); // Delay between retries
+    let retry_delay = Duration::from_secs(1); // Delay between retries
 
     while retries > 0 {
         match client.post(reset_endpoint.clone()).send() {
