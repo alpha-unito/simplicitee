@@ -1,7 +1,7 @@
 import os
 from pathlib import Path
-from utils.configuration_file import ConfigurationFile
-from utils.ssh import connect_with_jump_chain
+from stee.utils.configuration_file import ConfigurationFile
+from stee.utils.ssh import connect_with_jump_chain
 
 from stee import CONF_FOLDER, IMAGE_FOLDER, CURATED_IMAGES_CONFIG_FILE, CURATED_IMAGES_HOST_ALIAS, CURATED_IMAGES_FOLDER
 

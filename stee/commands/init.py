@@ -2,7 +2,7 @@ import os
 from datetime import datetime
 
 from stee import CONF_FOLDER
-from utils.configuration_file import ConfigurationFile
+from stee.utils.configuration_file import ConfigurationFile
 
 
 def init(ssh_config_path, host_name, home_folder, suffix_step_name=""):

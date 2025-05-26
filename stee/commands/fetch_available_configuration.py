@@ -1,5 +1,5 @@
-from utils.ssh import resolve_host_config, execute_remote_command
-from utils.configuration_file import ConfigurationFile
+from stee.utils.ssh import resolve_host_config, execute_remote_command
+from stee.utils.configuration_file import ConfigurationFile
 from stee import CONF_FOLDER, CPS_STEE_FOLDER, CSP_CONFIGURATION_FILE_NAME
 import os
 import toml

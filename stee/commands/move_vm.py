@@ -1,6 +1,6 @@
 import os
-from utils.configuration_file import ConfigurationFile
-from utils.ssh import connect_with_jump_chain
+from stee.utils.configuration_file import ConfigurationFile
+from stee.utils.ssh import connect_with_jump_chain
 from stee import CONF_FOLDER, IMAGE_FOLDER
 
 def move_vm(step_name):

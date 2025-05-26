@@ -3,8 +3,8 @@ import toml
 import subprocess
 import socket
 import re
-from utils.configuration_file import ConfigurationFile
-from utils.ssh import connect_with_jump_chain, resolve_host_config, execute_remote_command
+from stee.utils.configuration_file import ConfigurationFile
+from stee.utils.ssh import connect_with_jump_chain, resolve_host_config, execute_remote_command
 from stee import CONF_FOLDER, IMAGE_FOLDER, PROJECT_ROOT, CPS_STEE_FOLDER
 
 def create_vm_configuration_file(step_name):

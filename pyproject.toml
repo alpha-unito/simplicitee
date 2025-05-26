@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "simplicitee"
+authors = [
+    {name = "Lorenzo Brescia", email = "lorenzo.brescia@unito.it"},
+    {name = "Iacopo Colonnelli", email = "iacopo.colonnelli@unito.it"}
+]
+readme = "README.md"
+requires-python = ">=3.9"
+license = {text = "LGPL-3.0-or-later"}
+dynamic = ["dependencies", "version"]
+
+[project.entry-points]
+"console_scripts" = {"stee" = "stee.cli:stee"}
+
+[tool.setuptools]
+packages = [
+    "stee",
+    "stee.commands",
+    "stee.commands.benchmark",
+    "stee.utils"
+]
+zip-safe = true
+
+[tool.setuptools.package-data]
+"stee.utils" = ["attestation/**/*", "conf_examples/**/*"]
+
+[tool.setuptools.dynamic]
+dependencies = {file = "requirements.txt"}
+version = {attr = "stee.version.VERSION"}

@@ -2,7 +2,7 @@
 # import pytest
 # from stee.commands.init import init
 # from stee import CONF_FOLDER
-# from utils.configuration_file import ConfigurationFile
+# from stee.utils.configuration_file import ConfigurationFile
 
 # @pytest.fixture
 # def setup_conf_folder(tmp_path):

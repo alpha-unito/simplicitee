@@ -1,6 +1,6 @@
 import os
 import subprocess
-from utils.configuration_file import ConfigurationFile
+from stee.utils.configuration_file import ConfigurationFile
 from stee import CONF_FOLDER
 
 def execute_on_vm(step_name, command, test=False):

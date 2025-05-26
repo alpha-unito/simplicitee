@@ -6,7 +6,7 @@ from time import sleep
 from stee.commands.teardown_vm import execute_on_vm, teardown_vm
 from stee.commands.deploy_vm import create_vm_configuration_file, start_ssh_tunnel, stop_ssh_tunnel, launch_remote_vm, attest_vm
 from stee import CONF_FOLDER
-from utils.configuration_file import ConfigurationFile
+from stee.utils.configuration_file import ConfigurationFile
 
 def deploy_vm(step_name, password):
     """

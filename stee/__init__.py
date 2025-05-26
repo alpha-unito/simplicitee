@@ -1,6 +1,6 @@
 import os
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 
 # Define the local configuration folder path and the image folder name
 CONF_FOLDER = os.path.expanduser("~/.stee/")
