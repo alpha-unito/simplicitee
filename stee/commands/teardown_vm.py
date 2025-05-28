@@ -1,17 +1,22 @@
 import os
 import subprocess
+import shlex
+import asyncio
+import logging
 from stee.utils.configuration_file import ConfigurationFile
 from stee import CONF_FOLDER
 
-def execute_on_vm(step_name, command, test=False):
-    """
-    Execute a shell command on the remote VM over SSH.
+MAX_ATTEMPTS = 1000
 
-    Args:
-        step_name (str): The step name used to identify the configuration folder in CONF_FOLDER.
-        command (str): The shell command to execute on the remote VM.
+async def execute_on_vm(step_name, command, test=False, quiet=False):
     """
-    # Load configuration
+    Execute a shell command on the remote VM over SSH asynchronously, retrying on error.
+    """
+    if quiet:
+        logging.basicConfig(level=logging.ERROR)
+    else:
+        logging.basicConfig(level=logging.INFO)
+
     conf_file_path = os.path.join(CONF_FOLDER, step_name, "conf.toml")
     config = ConfigurationFile(conf_file_path)
     ssh_config = config.get_ssh_config()
@@ -22,41 +27,46 @@ def execute_on_vm(step_name, command, test=False):
     vm_ip = network_config.get("ip_address")
 
     if not ssh_config_path or not jump_host or not vm_ip:
-        print("SSH or network configuration is incomplete. Ensure 'path', 'host', and 'ip_address' are set in the TOML file.")
+        logging.error("SSH or network configuration is incomplete. Ensure 'path', 'host', and 'ip_address' are set in the TOML file.")
         return
 
-    # if test is true add -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null to the ssh command
+    ssh_base = [
+        "ssh",
+        "-F", ssh_config_path,
+        "-J", jump_host,
+        f"ubuntu@{vm_ip}"
+    ]
     if test:
-        ssh_command = [
-            "ssh",
-            "-F", ssh_config_path,
-            "-J", jump_host,
+        ssh_base.extend([
             "-o", "StrictHostKeyChecking=no",
-            "-o", "UserKnownHostsFile=/dev/null",
-            f"ubuntu@{vm_ip}",
-            command
-        ]
-    else:
-        ssh_command = [
-            "ssh",
-            "-F", ssh_config_path,
-            "-J", jump_host,
-            f"ubuntu@{vm_ip}",
-            command
-        ]
+            "-o", "UserKnownHostsFile=/dev/null"
+        ])
 
-    try:
-        print(f"Executing command on VM: {' '.join(ssh_command)}")
-        subprocess.run(ssh_command, check=True)
-    except subprocess.CalledProcessError as e:
-        # Only print error for non-shutdown commands
-        if command.startswith("sudo shutdown") and e.returncode == 255:
-            print("VM has been shut down successfully.")
-            return True
-        else:
-            print(f"Error executing command on VM: {e}")
-            return False
-    return True
+    ssh_command = ssh_base + [shlex.quote(arg) for arg in command]
 
-def teardown_vm(step_name):
-    return execute_on_vm(step_name, "sudo shutdown -h now", test=True)
+    attempt = 0
+    while attempt < MAX_ATTEMPTS:
+        attempt += 1
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *ssh_command,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE
+            )
+            stdout, stderr = await proc.communicate()
+            if proc.returncode == 0:
+                print(stdout.decode(), end='')
+                return 0
+            if command[:2] == ["sudo", "shutdown"] and proc.returncode == 255:
+                logging.info("VM has been shut down successfully.")
+                return 0
+            else:
+                logging.warning(f"\nAttempt {attempt}: Error executing command on VM: {stderr.decode()}\n")
+        except Exception as e:
+            logging.warning(f"\nAttempt {attempt}: Exception executing command on VM: {e}\n")
+        await asyncio.sleep(5)
+    logging.error(f"Failed after {MAX_ATTEMPTS} attempts.")
+    return proc.returncode if 'proc' in locals() else 1
+
+async def teardown_vm(step_name):
+    return await execute_on_vm(step_name, ["sudo", "shutdown", "-h", "now"], test=True, quiet=True)

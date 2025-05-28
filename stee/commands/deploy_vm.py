@@ -3,9 +3,11 @@ import toml
 import subprocess
 import socket
 import re
+import asyncio
 from stee.utils.configuration_file import ConfigurationFile
 from stee.utils.ssh import connect_with_jump_chain, resolve_host_config, execute_remote_command
 from stee import CONF_FOLDER, IMAGE_FOLDER, PROJECT_ROOT, CPS_STEE_FOLDER
+from stee.commands.teardown_vm import execute_on_vm
 
 def create_vm_configuration_file(step_name):
     """
@@ -239,3 +241,10 @@ def deploy_vm(step_name, password):
         return
     attest_vm(step_name, local_port, password, vm_config_file_path)
     stop_ssh_tunnel(process)
+
+    print("Checking if VM is reachable...")
+    result = asyncio.run(execute_on_vm(step_name, ["hostname"]))
+    if result == 0:
+        print("VM is reachable via SSH.")
+    else:
+        print("VM is NOT reachable via SSH.")

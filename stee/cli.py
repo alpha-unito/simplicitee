@@ -1,4 +1,6 @@
 import click
+import sys
+import asyncio
 from stee.commands.init import init as init_command
 from stee.commands.fetch_available_configuration import fetch_available_configuration as fetch_available_configuration_command
 from stee.commands.fetch_base_image import fetch_base_image as fetch_base_image_command
@@ -125,17 +127,21 @@ def teardown_vm(step_name):
     """
     Execute a command on the VM.
     """
-    teardown_vm_command(step_name)
+    asyncio.run(teardown_vm_command(step_name))
 
 @stee.command()
 @click.option('--step_name', required=True, help="Step name.")
-@click.option('--command', required=True, help="Command to execute on the VM.")
 @click.option('--test', is_flag=True, help="Run in test mode.")
-def execute_on_vm(step_name, command, test=False):
+@click.option('--quiet', is_flag=True, help="Run in quiet mode.")
+@click.argument('command', nargs=-1, required=True)
+def execute_on_vm(step_name, command, test=False, quiet=True):
     """
     Execute a command on the VM.
+
+    Example:
+        stee execute-on-vm --step_name name -- ls -l /etc
     """
-    execute_on_vm_command(step_name, command, test=test)
+    sys.exit(asyncio.run(execute_on_vm_command(step_name, command, test=test, quiet=quiet)))
 
 @test.command()
 @click.option('--step_name', required=True, help="Step name.")
