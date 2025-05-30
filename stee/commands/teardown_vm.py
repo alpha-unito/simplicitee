@@ -1,12 +1,53 @@
-import os
-import subprocess
-import shlex
 import asyncio
 import logging
-from stee.utils.configuration_file import ConfigurationFile
+import os
+import shlex
+
 from stee import CONF_FOLDER
+from stee.utils.configuration_file import ConfigurationFile
 
 MAX_ATTEMPTS = 1000
+
+
+async def create_process(step_name, command, test, stdin):
+    conf_file_path = os.path.join(CONF_FOLDER, step_name, "conf.toml")
+    config = ConfigurationFile(conf_file_path)
+    ssh_config = config.get_ssh_config()
+    network_config = config.data.get("launch", {}).get("network", {})
+    ssh_config_path = ssh_config.get("path")
+    jump_host = ssh_config.get("host")
+    vm_ip = network_config.get("ip_address")
+    if not ssh_config_path or not jump_host or not vm_ip:
+        logging.error(
+            "SSH or network configuration is incomplete. Ensure 'path', 'host', and 'ip_address' are set in the TOML file.")
+        return
+    ssh_base = [
+        "ssh",
+        "-F", ssh_config_path,
+        "-J", jump_host,
+        f"ubuntu@{vm_ip}"
+    ]
+    if test:
+        ssh_base.extend([
+            "-o", "StrictHostKeyChecking=no",
+            "-o", "UserKnownHostsFile=/dev/null"
+        ])
+    ssh_command = ssh_base + [shlex.quote(arg) for arg in command]
+    if stdin:
+        return await asyncio.create_subprocess_exec(
+            *ssh_command,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.DEVNULL
+        )
+    else:
+        return await asyncio.create_subprocess_exec(
+            *ssh_command,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE
+        )
+
 
 async def execute_on_vm(step_name, command, test=False, quiet=False, stdin=False):
     """
@@ -28,47 +69,11 @@ async def execute_on_vm(step_name, command, test=False, quiet=False, stdin=False
     else:
         logging.basicConfig(level=logging.INFO)
 
-    conf_file_path = os.path.join(CONF_FOLDER, step_name, "conf.toml")
-    config = ConfigurationFile(conf_file_path)
-    ssh_config = config.get_ssh_config()
-    network_config = config.data.get("launch", {}).get("network", {})
-
-    ssh_config_path = ssh_config.get("path")
-    jump_host = ssh_config.get("host")
-    vm_ip = network_config.get("ip_address")
-
-    if not ssh_config_path or not jump_host or not vm_ip:
-        logging.error("SSH or network configuration is incomplete. Ensure 'path', 'host', and 'ip_address' are set in the TOML file.")
-        return
-
-    ssh_base = [
-        "ssh",
-        "-F", ssh_config_path,
-        "-J", jump_host,
-        f"ubuntu@{vm_ip}"
-    ]
-    if test:
-        ssh_base.extend([
-            "-o", "StrictHostKeyChecking=no",
-            "-o", "UserKnownHostsFile=/dev/null"
-        ])
-
-    ssh_command = ssh_base + [shlex.quote(arg) for arg in command]
-
     attempt = 0
     while attempt < MAX_ATTEMPTS:
         attempt += 1
-        if stdin:
-            stdin_option = asyncio.subprocess.PIPE
-        else:
-            stdin_option = asyncio.subprocess.DEVNULL
         try:
-            proc = await asyncio.create_subprocess_exec(
-                *ssh_command,
-                stdin=stdin_option,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE
-            )
+            proc = await create_process(step_name, command, test, stdin)
             stdout, stderr = await proc.communicate()
             if proc.returncode == 0:
                 print(stdout.decode(), end='')
