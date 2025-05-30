@@ -2,6 +2,8 @@ import asyncio
 import logging
 import os
 import shlex
+import traceback
+import sys
 
 from stee import CONF_FOLDER
 from stee.utils.configuration_file import ConfigurationFile
@@ -9,7 +11,7 @@ from stee.utils.configuration_file import ConfigurationFile
 MAX_ATTEMPTS = 1000
 
 
-async def create_process(step_name, command, test, stdin):
+def create_process(step_name, command, test, stdin):
     conf_file_path = os.path.join(CONF_FOLDER, step_name, "conf.toml")
     config = ConfigurationFile(conf_file_path)
     ssh_config = config.get_ssh_config()
@@ -32,16 +34,17 @@ async def create_process(step_name, command, test, stdin):
             "-o", "StrictHostKeyChecking=no",
             "-o", "UserKnownHostsFile=/dev/null"
         ])
-    ssh_command = ssh_base + [shlex.quote(arg) for arg in command]
+    # ssh_command = ssh_base + [shlex.quote(arg) for arg in command]
+    ssh_command = ssh_base + command
     if stdin:
-        return await asyncio.create_subprocess_exec(
+        return asyncio.create_subprocess_exec(
             *ssh_command,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.DEVNULL,
             stderr=asyncio.subprocess.DEVNULL
         )
     else:
-        return await asyncio.create_subprocess_exec(
+        return asyncio.create_subprocess_exec(
             *ssh_command,
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
@@ -65,9 +68,9 @@ async def execute_on_vm(step_name, command, test=False, quiet=False, stdin=False
              Returns 1 if the process could not be started.
     """
     if quiet:
-        logging.basicConfig(level=logging.ERROR)
+        logging.getLogger().setLevel(logging.ERROR)
     else:
-        logging.basicConfig(level=logging.INFO)
+        logging.getLogger().setLevel(logging.INFO)
 
     attempt = 0
     while attempt < MAX_ATTEMPTS:
@@ -75,19 +78,32 @@ async def execute_on_vm(step_name, command, test=False, quiet=False, stdin=False
         try:
             proc = await create_process(step_name, command, test, stdin)
             stdout, stderr = await proc.communicate()
+            # logging.warning(f"MY3 stdout: {repr(stdout)}, stderr: {repr(stderr)}")
             if proc.returncode == 0:
-                print(stdout.decode(), end='')
+                if stdout:
+                    print(stdout.decode(), end='')
                 return 0
             if command[:2] == ["sudo", "shutdown"] and proc.returncode == 255:
                 logging.info("VM has been shut down successfully.")
                 return 0
             else:
-                logging.warning(f"\nAttempt {attempt}: Error executing command on VM: {stderr.decode()}\n")
+                err_msg = stderr.decode() if stderr else ""
+                logging.warning(f"\nAttempt {attempt}: Error executing command on VM: {err_msg}\n")
         except Exception as e:
-            logging.warning(f"\nAttempt {attempt}: Exception executing command on VM: {e}\n")
+            exc_type, exc_value, exc_tb = sys.exc_info()
+            fname = traceback.extract_tb(exc_tb)[-1].filename
+            lineno = traceback.extract_tb(exc_tb)[-1].lineno
+            logging.warning(
+                f"\nAttempt {attempt}: Exception executing command on VM: {e} (File: {fname}, Line: {lineno})\n"
+            )
         await asyncio.sleep(5)
     logging.error(f"Failed after {MAX_ATTEMPTS} attempts.")
     return proc.returncode if 'proc' in locals() else 1
 
 async def teardown_vm(step_name):
     return await execute_on_vm(step_name, ["sudo", "shutdown", "-h", "now"], test=True, quiet=True, stdin=False)
+
+async def test_command(step_name):
+    command = ['sh', '-c', 'echo bWtkaXIgLW0gNzc3IC1wIC9ob21lL3VidW50dSAyPiYx | base64 -d | sh']
+    print(f"Testing command execution on VM... {command}")
+    return await execute_on_vm(step_name, command, test=True, quiet=False, stdin=False)
