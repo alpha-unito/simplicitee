@@ -12,6 +12,7 @@ from stee.commands.teardown_vm import teardown_vm as teardown_vm_command
 from stee.commands.teardown_vm import execute_on_vm as execute_on_vm_command
 from stee.commands.benchmark.boot import benchmark_vm as benchmark_vm_command
 from stee.commands.benchmark.boot import benchmark_non_confidential_vm as benchmark_non_confidential_vm_command
+from stee.commands.benchmark.boot import deploy_non_confidential_vm_test as deploy_non_confidential_vm_test_command
 
 @click.group()
 def stee():
@@ -133,15 +134,16 @@ def teardown_vm(step_name):
 @click.option('--step_name', required=True, help="Step name.")
 @click.option('--test', is_flag=True, help="Run in test mode.")
 @click.option('--quiet', is_flag=True, help="Run in quiet mode.")
+@click.option('--stdin', is_flag=True, help="Run with stdin enabled on PIPE")
 @click.argument('command', nargs=-1, required=True)
-def execute_on_vm(step_name, command, test=False, quiet=True):
+def execute_on_vm(step_name, command, test=False, quiet=True, stdin=True):
     """
     Execute a command on the VM.
 
     Example:
         stee execute-on-vm --step_name name -- ls -l /etc
     """
-    sys.exit(asyncio.run(execute_on_vm_command(step_name, command, test=test, quiet=quiet)))
+    sys.exit(asyncio.run(execute_on_vm_command(step_name, command, test=test, quiet=quiet, stdin=stdin)))
 
 @test.command()
 @click.option('--step_name', required=True, help="Step name.")
@@ -161,6 +163,14 @@ def benchmark_non_confidential_vm(step_name, iterations=10):
     Deploy a non-confidential VM image and take startup time.
     """
     benchmark_non_confidential_vm_command(step_name, iterations=iterations)
+
+@test.command()
+@click.option('--step_name', required=True, help="Step name.")
+def deploy_non_confidential_vm(step_name):
+    """
+    Deploy a non-confidential VM image.
+    """
+    deploy_non_confidential_vm_test_command(step_name)
 
 if __name__ == '__main__':
     stee()

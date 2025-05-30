@@ -2,6 +2,7 @@ import os
 import subprocess
 import time
 import csv
+import asyncio
 from time import sleep
 from stee.commands.teardown_vm import execute_on_vm, teardown_vm
 from stee.commands.deploy_vm import create_vm_configuration_file, start_ssh_tunnel, stop_ssh_tunnel, launch_remote_vm, attest_vm
@@ -150,15 +151,12 @@ def deploy_non_confidential_vm_test(step_name):
         print(f"Error launching VM: {e}")
 
     # Retry execute_on_vm to wait for VM boot
-    max_retries = 10
-    delay = 1  # seconds
-    for attempt in range(1, max_retries + 1):
-        print(f"Checking if VM is up (attempt {attempt}/{max_retries})...")
-        if(not execute_on_vm(step_name, "hostname", test=True)):
-            print("VM is not reachable yet.")
-        else:
-            print("VM is up and reachable.")
-            break
+    print("Checking if VM is reachable...")
+    result = asyncio.run(execute_on_vm(step_name, ["hostname"], test=True))
+    if result == 0:
+        print("VM is reachable via SSH.")
+    else:
+        print("VM is NOT reachable via SSH.")
     total_end = time.time()
     total_time = (total_end - total_start) * 1000
     print(f"Total time: {total_time:.0f} milliseconds")

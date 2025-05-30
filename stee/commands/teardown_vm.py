@@ -8,9 +8,20 @@ from stee import CONF_FOLDER
 
 MAX_ATTEMPTS = 1000
 
-async def execute_on_vm(step_name, command, test=False, quiet=False):
+async def execute_on_vm(step_name, command, test=False, quiet=False, stdin=False):
     """
-    Execute a shell command on the remote VM over SSH asynchronously, retrying on error.
+    Asynchronously executes a shell command on a remote VM over SSH, with automatic retries on failure.
+
+    Args:
+        step_name (str): The name of the step, used to locate the configuration file for SSH and network details.
+        command (list): The shell command to execute on the remote VM, as a list of arguments.
+        test (bool, optional): If True, disables strict host key checking for SSH (useful for testing). Defaults to False.
+        quiet (bool, optional): If True, sets logging level to ERROR to suppress most output. Defaults to False.
+
+    Returns:
+        int: 0 if the command succeeds, or the process return code after maximum attempts.
+             Returns 0 immediately if the VM is successfully shut down.
+             Returns 1 if the process could not be started.
     """
     if quiet:
         logging.basicConfig(level=logging.ERROR)
@@ -47,9 +58,14 @@ async def execute_on_vm(step_name, command, test=False, quiet=False):
     attempt = 0
     while attempt < MAX_ATTEMPTS:
         attempt += 1
+        if stdin:
+            stdin_option = asyncio.subprocess.PIPE
+        else:
+            stdin_option = asyncio.subprocess.DEVNULL
         try:
             proc = await asyncio.create_subprocess_exec(
                 *ssh_command,
+                stdin=stdin_option,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE
             )
@@ -69,4 +85,4 @@ async def execute_on_vm(step_name, command, test=False, quiet=False):
     return proc.returncode if 'proc' in locals() else 1
 
 async def teardown_vm(step_name):
-    return await execute_on_vm(step_name, ["sudo", "shutdown", "-h", "now"], test=True, quiet=True)
+    return await execute_on_vm(step_name, ["sudo", "shutdown", "-h", "now"], test=True, quiet=True, stdin=False)
