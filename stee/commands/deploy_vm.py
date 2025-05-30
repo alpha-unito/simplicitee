@@ -223,7 +223,7 @@ def attest_vm(step_name, local_port, password, vm_config_file_path):
     except subprocess.CalledProcessError as e:
         print(f"Error during VM attestation: {e}")
 
-def deploy_vm(step_name, password):
+async def deploy_vm(step_name, password):
     """
     Deploy VM files to a remote machine.
 
@@ -243,7 +243,7 @@ def deploy_vm(step_name, password):
     stop_ssh_tunnel(process)
 
     print("Checking if VM is reachable...")
-    result = asyncio.run(execute_on_vm(step_name, ["hostname"]))
+    result = await execute_on_vm(step_name, ["hostname"])
     if result == 0:
         print("VM is reachable via SSH.")
     else:

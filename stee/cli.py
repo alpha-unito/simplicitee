@@ -120,7 +120,7 @@ def deploy_vm(step_name, luks_password):
     """
     Deploy a VM image.
     """
-    deploy_vm_command(step_name, luks_password)
+    asyncio.run(deploy_vm_command(step_name, luks_password))
 
 @stee.command()
 @click.option('--step_name', required=True, help="Step name.")
