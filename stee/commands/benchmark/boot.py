@@ -94,7 +94,7 @@ def benchmark_vm(step_name, password, iterations=10):
     # print(f"Benchmark results written to {csv_path}")
 
 
-def deploy_non_confidential_vm_test(step_name):
+async def deploy_non_confidential_vm_test(step_name):
     """
     Launch a VM on the remote host based on the configuration file.
 
@@ -149,20 +149,83 @@ def deploy_non_confidential_vm_test(step_name):
         print("VM launched successfully.")
     except subprocess.CalledProcessError as e:
         print(f"Error launching VM: {e}")
-
-    # Retry execute_on_vm to wait for VM boot
+    
     print("Checking if VM is reachable...")
-    result = asyncio.run(execute_on_vm(step_name, ["hostname"], test=True))
+    _ , result = await execute_on_vm(step_name, ["hostname"], test=True)
     if result == 0:
         print("VM is reachable via SSH.")
     else:
         print("VM is NOT reachable via SSH.")
-    total_end = time.time()
-    total_time = (total_end - total_start) * 1000
-    print(f"Total time: {total_time:.0f} milliseconds")
-    return {
-        "total_time": f"{total_time:.0f}",
-    }
+
+# def deploy_non_confidential_vm_test(step_name):
+#     """
+#     Launch a VM on the remote host based on the configuration file.
+
+#     Args:
+#         step_name (str): The step name used to identify the configuration folder in CONF_FOLDER.
+#     """
+#     # Define the path to the configuration file
+#     conf_file_path = os.path.join(CONF_FOLDER, step_name, "conf.toml")
+
+#     # Load the configuration file
+#     config = ConfigurationFile(conf_file_path)
+#     ssh_config = config.get_ssh_config()
+#     vm_config = config.get_vm_config()
+#     launch_config = config.data.get("launch", {})
+
+#     # Extract required configuration details
+#     ssh_config_path = ssh_config.get("path")
+#     remote_host = ssh_config.get("host")
+#     remote_home = ssh_config.get("home")
+#     hypervisor = launch_config.get("hypervisor")
+#     memory = launch_config.get("memory")
+#     vcpu_count = vm_config.get("vcpu_count")
+#     ovmf_file = os.path.basename(vm_config.get("ovmf_file"))
+#     mac_output = config.data.get("launch", {}).get("network", {}).get("mac_address")
+
+#     if not all([ssh_config_path, remote_host, remote_home, hypervisor, memory, vcpu_count, ovmf_file, mac_output]):
+#         print("Configuration is incomplete. Ensure all required fields are set in the TOML file.")
+#         return False
+
+#     # Construct the command to launch the VM
+#     command = (
+#         f"{hypervisor} -enable-kvm -cpu EPYC-v4 -machine q35 -smp {vcpu_count} -m {memory}M -no-reboot "
+#         f"-drive if=pflash,format=raw,unit=0,file={remote_home}/{step_name}/{ovmf_file}2 "
+#         f"-netdev bridge,id=vmnic1,br=virbr0 "
+#         f"-device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic1,romfile=,mac={mac_output} "
+#         f"-drive file={remote_home}/{step_name}/base_image.qcow2,if=none,id=disk0,format=qcow2 "
+#         f"-device virtio-scsi-pci,id=scsi0,disable-legacy=on,iommu_platform=true "
+#         f"-device scsi-hd,drive=disk0,bootindex=1 "
+#         f"-vga none -daemonize"
+#     )
+
+#     print (f"Command to launch VM: {command}")
+
+#     # Execute the command on the remote host
+#     total_start = time.time()
+#     try:
+#         print(f"Launching VM on remote host {remote_host}...")
+#         subprocess.run(
+#             ["ssh", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-F", ssh_config_path, remote_host, command],
+#             check=True
+#         )
+#         print("VM launched successfully.")
+#     except subprocess.CalledProcessError as e:
+#         print(f"Error launching VM: {e}")
+
+#     # Retry execute_on_vm to wait for VM boot
+#     print("Checking if VM is reachable...")
+#     result = asyncio.run(execute_on_vm(step_name, ["hostname"], test=True))
+#     if result == 0:
+#         print("VM is reachable via SSH.")
+#     else:
+#         print("VM is NOT reachable via SSH.")
+#     total_end = time.time()
+#     total_time = (total_end - total_start) * 1000
+#     print(f"Total time: {total_time:.0f} milliseconds")
+#     return {
+#         "total_time": f"{total_time:.0f}",
+#     }
 
 def benchmark_non_confidential_vm(step_name, iterations=10):
     """

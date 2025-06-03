@@ -7,6 +7,7 @@ import sys
 
 from stee import CONF_FOLDER
 from stee.utils.configuration_file import ConfigurationFile
+from streamflow.log_handler import logger
 
 MAX_ATTEMPTS = 1000
 
@@ -35,7 +36,9 @@ def create_process(step_name, command, test, stdin):
             "-o", "UserKnownHostsFile=/dev/null"
         ])
     # ssh_command = ssh_base + [shlex.quote(arg) for arg in command]
-    ssh_command = ssh_base + command
+    # logger.debug(f"SSH command before: {' '.join(command)}")
+    ssh_command = ssh_base + list(command)
+    # logger.debug(f"SSH command after: {' '.join(ssh_command)}")
     if stdin:
         return asyncio.create_subprocess_exec(
             *ssh_command,
@@ -46,7 +49,7 @@ def create_process(step_name, command, test, stdin):
     else:
         return asyncio.create_subprocess_exec(
             *ssh_command,
-            stdin=asyncio.subprocess.DEVNULL,
+            stdin=None,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE
         )
@@ -68,42 +71,51 @@ async def execute_on_vm(step_name, command, test=False, quiet=False, stdin=False
              Returns 1 if the process could not be started.
     """
     if quiet:
-        logging.getLogger().setLevel(logging.ERROR)
+        logger.setLevel(logging.ERROR)
     else:
-        logging.getLogger().setLevel(logging.INFO)
+        logger.setLevel(logging.DEBUG)
 
     attempt = 0
     while attempt < MAX_ATTEMPTS:
+        proc = None
         attempt += 1
         try:
-            proc = await create_process(step_name, command, test, stdin)
+            proc = await (create_process(step_name, command, test, stdin))
             stdout, stderr = await proc.communicate()
-            # logging.warning(f"MY3 stdout: {repr(stdout)}, stderr: {repr(stderr)}")
+            logger.debug(f"\n\n\n\
+            Command executed on VM: {command}\n\
+            Output: {stdout}\n\
+            Error: {stderr}\n\
+            Return code: {proc.returncode}\n\n\n")
             if proc.returncode == 0:
                 if stdout:
-                    print(stdout.decode(), end='')
-                return 0
+                    return stdout.decode(), 0
+                else:
+                    return "", 0
             if command[:2] == ["sudo", "shutdown"] and proc.returncode == 255:
-                logging.info("VM has been shut down successfully.")
-                return 0
+                # logger.info("VM has been shut down successfully.")
+                return "", 0
             else:
                 err_msg = stderr.decode() if stderr else ""
-                logging.warning(f"\nAttempt {attempt}: Error executing command on VM: {err_msg}\n")
+                # logger.warning(f"\nAttempt {attempt}: Error executing command on VM: {err_msg}\n")
+            if proc.returncode == 1:
+                return "", proc.returncode  
         except Exception as e:
-            exc_type, exc_value, exc_tb = sys.exc_info()
-            fname = traceback.extract_tb(exc_tb)[-1].filename
-            lineno = traceback.extract_tb(exc_tb)[-1].lineno
-            logging.warning(
-                f"\nAttempt {attempt}: Exception executing command on VM: {e} (File: {fname}, Line: {lineno})\n"
+            logger.warning(
+                f"\nAttempt {attempt}: Exception executing command on VM: {e})\n"
             )
         await asyncio.sleep(5)
-    logging.error(f"Failed after {MAX_ATTEMPTS} attempts.")
-    return proc.returncode if 'proc' in locals() else 1
+    logger.error(f"Failed after {MAX_ATTEMPTS} attempts.")
+    if proc == None:
+        logger.error("Process could not be started. Please check the configuration.")
+        return 1
+    return ("", proc.returncode) if 'proc' in locals() else ("", 1)
 
 async def teardown_vm(step_name):
     return await execute_on_vm(step_name, ["sudo", "shutdown", "-h", "now"], test=True, quiet=True, stdin=False)
 
 async def test_command(step_name):
-    command = ['sh', '-c', 'echo bWtkaXIgLW0gNzc3IC1wIC9ob21lL3VidW50dSAyPiYx | base64 -d | sh']
+    command = ['sh', '-c', 'echo dGVzdCAtZSAnL3RtcC9zdHJlYW1mbG93JyAmJiByZWFkbGluayAtZiAnL3RtcC9zdHJlYW1mbG93JyAyPiYx | base64 -d | sh']
+    command = ['sh', '-c', 'echo dGVzdCAtZSAnL3RtcC9zdHJlYW1mbG93JyAmJiByZWFkbGluayAtZiAnL3RtcC9zdHJlYW1mbG93JyAyPiYx | base64 -d | sh']
     print(f"Testing command execution on VM... {command}")
     return await execute_on_vm(step_name, command, test=True, quiet=False, stdin=False)

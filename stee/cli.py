@@ -14,6 +14,7 @@ from stee.commands.teardown_vm import test_command as test_command_cmd
 from stee.commands.benchmark.boot import benchmark_vm as benchmark_vm_command
 from stee.commands.benchmark.boot import benchmark_non_confidential_vm as benchmark_non_confidential_vm_command
 from stee.commands.benchmark.boot import deploy_non_confidential_vm_test as deploy_non_confidential_vm_test_command
+from stee.commands.inspect_vm import inspect_vm as inspect_vm_command
 
 @click.group()
 def stee():
@@ -155,6 +156,16 @@ def execute_on_vm(step_name, command, test=False, quiet=False, stdin=False):
     """
     sys.exit(asyncio.run(execute_on_vm_command(step_name, command, test=test, quiet=quiet, stdin=stdin)))
 
+@stee.command()
+@click.option('--step_name', required=True, help="Step name.")
+def inspect_vm(step_name):
+    """
+    Inspect the VM and return its configuration.
+    """
+    vm_info = asyncio.run(inspect_vm_command(step_name))
+    print(vm_info)
+    return vm_info
+
 @test.command()
 @click.option('--step_name', required=True, help="Step name.")
 @click.option('--luks_password', required=True, help="LUKS password for encryption.")
@@ -180,7 +191,7 @@ def deploy_non_confidential_vm(step_name):
     """
     Deploy a non-confidential VM image.
     """
-    deploy_non_confidential_vm_test_command(step_name)
+    asyncio.run(deploy_non_confidential_vm_test_command(step_name))
 
 if __name__ == '__main__':
     stee()
