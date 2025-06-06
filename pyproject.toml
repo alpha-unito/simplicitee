@@ -17,7 +17,7 @@ dynamic = ["dependencies", "optional-dependencies", "version"]
 Repository = "https://github.com/alpha-unito/simplicitee"
 
 [project.entry-points]
-"console_scripts" = {"stee" = "stee.cli:stee"}
+"console_scripts" = {"stee" = "simplicitee.cli:stee"}
 "unito.streamflow.plugin" = {"unito.simplicitee" = "streamflow.plugins.unito.simplicitee.plugin:SimpliciTEEStreamFlowPlugin"}
 
 [tool.setuptools]
