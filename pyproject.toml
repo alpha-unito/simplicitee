@@ -11,28 +11,32 @@ authors = [
 readme = "README.md"
 requires-python = ">=3.9"
 license = {text = "LGPL-3.0-or-later"}
-dynamic = ["dependencies", "version"]
+dynamic = ["dependencies", "optional-dependencies", "version"]
+
+[project.urls]
+Repository = "https://github.com/alpha-unito/simplicitee"
 
 [project.entry-points]
 "console_scripts" = {"stee" = "stee.cli:stee"}
-
-[project.optional-dependencies]
-streamflow = [
-    "streamflow @ git+https://github.com/alpha-unito/streamflow.git@3ea659f"
-]
+"unito.streamflow.plugin" = {"unito.simplicitee" = "streamflow.plugins.unito.simplicitee.plugin:SimpliciTEEStreamFlowPlugin"}
 
 [tool.setuptools]
 packages = [
     "stee",
     "stee.commands",
     "stee.commands.benchmark",
-    "stee.utils"
+    "stee.utils",
+    "streamflow.plugins.unito.simplicitee"
 ]
 zip-safe = true
 
 [tool.setuptools.package-data]
 "stee.utils" = ["attestation/**/*", "conf_examples/**/*"]
+"streamflow.plugins.unito.simplicitee" = ["schemas/*.json"]
 
 [tool.setuptools.dynamic]
 dependencies = {file = "requirements.txt"}
 version = {attr = "stee.version.VERSION"}
+
+[tool.setuptools.dynamic.optional-dependencies]
+streamflow = {file = "streamflow-requirements.txt"}

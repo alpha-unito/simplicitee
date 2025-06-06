@@ -1,0 +1,1 @@
+streamflow @ git+https://github.com/alpha-unito/streamflow.git@3ea659f
