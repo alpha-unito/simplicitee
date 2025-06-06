@@ -3,7 +3,7 @@ from stee.utils.configuration_file import ConfigurationFile
 from stee.utils.ssh import connect_with_jump_chain
 from stee import CONF_FOLDER, IMAGE_FOLDER
 
-def move_vm(step_name):
+def move_vm(step_name, non_confidential=False):
     # Define paths to the required files
     step_folder = os.path.join(CONF_FOLDER, step_name)
     image_folder = os.path.join(step_folder, IMAGE_FOLDER)
@@ -37,14 +37,23 @@ def move_vm(step_name):
         initrd_file = config.data["vm"]["initrd_file"]
         kernel_file = config.data["vm"]["kernel_file"]
         image_path = os.path.join(image_folder, "encrypted.qcow2")
-
-        files_to_copy = {
-            "encrypted.qcow2": image_path,
-            "vmlinuz-6.9.0-snp-guest-a38297e3fb01": kernel_file,
-            "initramfs.cpio.gz": initrd_file,
-            "OVMF": ovmf_file,
-        }
-
+        non_confidential_image_path = os.path.join(image_folder, "base_image.qcow2")
+        
+        if non_confidential:
+            files_to_copy = {
+                "base_image.qcow2": non_confidential_image_path,
+                "vmlinuz-6.9.0-snp-guest-a38297e3fb01": kernel_file,
+                "initramfs.cpio.gz": initrd_file,
+                "OVMF2": ovmf_file,
+            }
+        else:
+            files_to_copy = {
+                "encrypted.qcow2": image_path,
+                "vmlinuz-6.9.0-snp-guest-a38297e3fb01": kernel_file,
+                "initramfs.cpio.gz": initrd_file,
+                "OVMF": ovmf_file,
+            }
+            
         for file_name, local_path in files_to_copy.items():
             if not os.path.exists(local_path):
                 print(f"Required file not found: {local_path}")

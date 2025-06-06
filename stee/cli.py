@@ -109,11 +109,12 @@ def encrypt_vm(step_name, luks_password):
 
 @stee.command()
 @click.option('--step_name', required=True, help="Step name.")
-def move_vm(step_name):
+@click.option('--non_confidential', is_flag=True, help="Indicates if the VM is non-confidential.")
+def move_vm(step_name, non_confidential=False):
     """
     Move the VM image on the remote machine.
     """
-    move_vm_command(step_name)
+    move_vm_command(step_name, non_confidential=non_confidential)
 
 @stee.command()
 @click.option('--step_name', required=True, help="Step name.")

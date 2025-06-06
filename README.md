@@ -1,7 +1,7 @@
 # SimpliciTEE
 SimpliciTEE is an intermediary tool between the user and a cloud provider. Its aim is to hide to the user the complexity of the confidential computing techinque that are used to protect sensitive computation. It is designed to work with Workflow Management Systems (WMSs) in order to get the end-to-end confidentiality in complex scientific worklfow.
 
-In this repository is presented a Proof-Of-Concept of SimpliciTEE. This POC is able to works with confidential AMD SEV virtual machine. In the future, the idea is to extend and generalized for other confidential architecture like Intel TDX VM and process-based Intel SGX.
+In this repository is presented a Proof-Of-Concept of SimpliciTEE. This POC is able to works with confidential AMD SEV-SNP virtual machine. In the future, we plan to extend and generalized for other confidential architecture like Intel TDX VM and process-based Intel SGX.
 
 # Tested configuration
 Linux
@@ -12,7 +12,7 @@ In order to run a confidential application, it is necessary that the remote loca
 Furthermore for each enabled `USER`, the CSP has to provide a `/etc/stee/USER/available_configuration.toml` configuration file that specify the available option like that:
 ```toml
 [hardware]
-type = ["amd-sev-snp", "amd-sev-es", "amd-sev"]
+type = ["amd-sev-snp"]
 
 [vm]
 cpu_family = "Genoa"
@@ -26,12 +26,11 @@ memory = [16384, 4096, 8192, 32768]
 
 [launch.network]
 type = "bridge"
-ip_address = [ "192.168.122.101", "192.168.122.102" ]
 ```
 
 SimpliciTEE will help the user during the design phase to setup the VM options in an easy interactive way, or taking defualt values.
 
-# Local requiremenst
+# Local requirements
 SimpliciTEE will run locally in respect to the user. So the user machine needs a list of tool to prepare, build and manage the confidential VM:
 - python3
 - python3.10-venv
@@ -82,12 +81,12 @@ stee design-vm  --ssh_config_path ~/.ssh/config --host_name santis-2.maas --home
 
 Now you have to configure the base image for the workload that you want to run. To do that you can launch `qemu` locally and prepare the image manually.
 ```bash
-qemu-system-x86_64 -m 4096 -smp 4 -hda base_image.qcow2 -net nic -net user -nographic
+qemu-system-x86_64 -m 16384 -smp 16 -hda base_image.qcow2 -net nic -net user -nographic
 ```
 
 Otherwise you can automatically configure the VM using `cloud-init`. You have to define `user-data` and `meta-data` inside `image/` of the step. Finally you have to run and wait the end of the execution of this command:
 ```bash
-stee prepare-image --step_name 20250521084621 --ncpu 4 --memory 4096
+stee prepare-image --step_name 20250521084621 --ncpu 16 --memory 16384
 ```
 
 At this point there is an image that can run inside a machine that support the selected hardware (for instance AMD SEV-SNP). To guarentee an end-to-end protection, it is also necessary protect data at-rest. We provide a simple command that encrypt with LUKS full-disk encryption by using a user chosen password. This will create `encrypted.qcow2` inside the `image` folder of the step.
@@ -98,12 +97,16 @@ stee encrypt-vm --step_name 20250521084621 --luks_password 1234
 Finally you can move th VM to the remote location with:
 ```bash
 stee move-vm --step_name 20250521084621
+# or move the non-confidential image (base_image.qcow2)
+stee move-vm --step_name 20250521084621 --non_confidential
 ```
 
 # How to use: runtime phase
 To start, attest and unlock the VM on the remote machine
 ```bash
 stee deploy-vm --step_name 20250521084621 --luks_password 1234
+# or deploy the non-confidential VM
+stee test deploy-non-confidential-vm --step_name 20250521084621
 ```
 
 To shutdown the VM
@@ -113,13 +116,13 @@ stee teardown-vm --step_name 20250521084621
 
 To execute an arbitrary command in the VM
 ```bash
-stee execute-on-vm --step_name 20250521084621 --command "ls -la"
+stee execute-on-vm --step_name 20250521084621 -- "ls -la"
 ```
 
 ### General secondary advices
 If you already use cloud-init use `sudo cloud-init clean` and reboot the VM.
 
-To not run qemu as root in the csp:
+To not run QEMU as root in the cloud provider machine:
 ```bash
 sudo usermod -aG kvm $USER
 sudo groupadd sev
