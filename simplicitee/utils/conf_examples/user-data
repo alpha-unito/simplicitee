@@ -1,5 +1,6 @@
 #cloud-config
-preserve_hostname: true
+preserve_hostname: false
+hostname: confidential-vm
 
 users:
   - name: ubuntu
@@ -8,18 +9,24 @@ users:
     plain_text_passwd: '1234'
     sudo: ALL=(ALL) NOPASSWD:ALL
     ssh_authorized_keys:
-      - ssh-rsa AAAAB3NzaC1yc2EAAAABIwAAAQEAr...your_public_key_here... user@example.com
+      - ssh-ed25519 ...your
 
 packages:
   - sed
   - tar
   - gzip
   - gawk
+  - unzip
   - bsdmainutils
   - grep
+  - cmake
+  - make
   - python3
   - python3-numpy
   - python3-matplotlib
+  - libboost-all-dev
+  - libcurl4-openssl-dev
+  - libarchive-dev
 
 write_files:
   - path: /home/ubuntu/download_data.sh
@@ -49,9 +56,53 @@ write_files:
           https://raw.githubusercontent.com/pegasus-isi/1000genome-workflow/master/data/populations/${pop}
       done
 
+      # Uncompress all .gz files in data/20130502/
+      for f in "${SCRIPT_DIRECTORY}/data/20130502/"*.gz; do
+        [ -e "$f" ] || continue
+        gunzip -c "$f" > "${f%.gz}"
+      done
+
+      # Uncompress all .gz files in data/20130502/sifting/
+      for f in "${SCRIPT_DIRECTORY}/data/20130502/sifting/"*.gz; do
+        [ -e "$f" ] || continue
+        gunzip -c "$f" > "${f%.gz}"
+      done
+
+  - path: /home/ubuntu/install_1000_genome_binaries.sh
+    permissions: '0755'
+    owner: ubuntu:ubuntu
+    content: |
+      #!/bin/bash
+      SCRIPT_DIRECTORY="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null 2>&1 && pwd )"
+      URL="https://zenodo.org/records/12523000/files/1000-genome.zip"
+      ZIP_FILE="1000-genome.zip"
+      INNER_PATH="1000-genome/cpp-applications"
+
+      # Download the zip file
+      curl -L -o "$SCRIPT_DIRECTORY/$ZIP_FILE" "$URL"
+
+      # Unzip only cpp-applications from the zip
+      unzip "$SCRIPT_DIRECTORY/$ZIP_FILE" "$INNER_PATH/*" -d "$SCRIPT_DIRECTORY"
+
+      # Move cpp-applications to script directory root
+      mv "$SCRIPT_DIRECTORY/$INNER_PATH" "$SCRIPT_DIRECTORY/"
+
+      # Clean up
+      rm -r "$SCRIPT_DIRECTORY/1000-genome"
+      rm "$SCRIPT_DIRECTORY/$ZIP_FILE"
+
+      # Build the components
+      cd "$SCRIPT_DIRECTORY/cpp-applications"
+      mkdir build && cd build
+      cmake ..
+      make
+
+
 runcmd:
   - echo "Running post-install script"
   - sudo -u ubuntu bash /home/ubuntu/download_data.sh
   - rm /home/ubuntu/download_data.sh
+  - sudo -u ubuntu bash /home/ubuntu/install_1000_genome_binaries.sh
+  - rm /home/ubuntu/install_1000_genome_binaries.sh
   - echo "Completed. Shutting down the VM"
   - shutdown -h now
