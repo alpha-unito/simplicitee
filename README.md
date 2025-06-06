@@ -43,9 +43,7 @@ SimpliciTEE will run locally in respect to the user. So the user machine needs a
 
 After the installation of the required tools, it is possible to build SimpliciTEE by starting from the current GitHub repository:
 ```bash
-git clone git@github.com:lorenzobrescia/simplicitee.git
-cd simplicitee
-cd stee/utils/attestation
+cd simplicitee/utils/attestation
 cargo build
 cd ../../../
 python3 -m venv ~/.virtualenvs/stee
@@ -130,6 +128,6 @@ sudo groupadd sev
 sudo chown root:sev /dev/sev
 sudo chmod 660 /dev/sev
 sudo usermod -aG sev $USER
-sudo chown root:root /home/ubuntu/snp-guard-in-memory-storage/build/snp-release/usr/local/libexec/qemu-bridge-helper
-sudo chmod u+s /home/ubuntu/snp-guard-in-memory-storage/build/snp-release/usr/local/libexec/qemu-bridge-helper
+sudo chown root:root qemu-bridge-helper
+sudo chmod u+s qemu-bridge-helper
 ```
