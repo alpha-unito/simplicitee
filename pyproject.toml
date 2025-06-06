@@ -16,6 +16,11 @@ dynamic = ["dependencies", "version"]
 [project.entry-points]
 "console_scripts" = {"stee" = "stee.cli:stee"}
 
+[project.optional-dependencies]
+streamflow = [
+    "streamflow @ git+https://github.com/alpha-unito/streamflow.git@3ea659f"
+]
+
 [tool.setuptools]
 packages = [
     "stee",

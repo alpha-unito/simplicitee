@@ -50,6 +50,7 @@ python3 -m venv ~/.virtualenvs/stee
 source ~/.virtualenvs/stee/bin/activate
 pip install -r requirements.txt
 pip install .
+# or pip install .[streamflow]
 cd utils/attestation
 cargo build
 ```
