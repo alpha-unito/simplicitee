@@ -45,14 +45,14 @@ After the installation of the required tools, it is possible to build SimpliciTE
 ```bash
 git clone git@github.com:lorenzobrescia/simplicitee.git
 cd simplicitee
-git checkout hack-stee
+cd stee/utils/attestation
+cargo build
+cd ../../../
 python3 -m venv ~/.virtualenvs/stee
 source ~/.virtualenvs/stee/bin/activate
 pip install -r requirements.txt
 pip install .
 # or pip install .[streamflow]
-cd utils/attestation
-cargo build
 ```
 
 # How to use: design phase
@@ -117,7 +117,7 @@ stee teardown-vm --step_name 20250521084621
 
 To execute an arbitrary command in the VM
 ```bash
-stee execute-on-vm --step_name 20250521084621 -- "ls -la"
+stee execute-on-vm --step_name 20250521084621 --test -- "ls -la"
 ```
 
 ### General secondary advices

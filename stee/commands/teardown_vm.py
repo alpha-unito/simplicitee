@@ -7,7 +7,7 @@ import sys
 
 from stee import CONF_FOLDER
 from stee.utils.configuration_file import ConfigurationFile
-from streamflow.log_handler import logger
+# from streamflow.log_handler import logger
 
 MAX_ATTEMPTS = 1000
 
@@ -70,10 +70,10 @@ async def execute_on_vm(step_name, command, test=False, quiet=False, stdin=False
              Returns 0 immediately if the VM is successfully shut down.
              Returns 1 if the process could not be started.
     """
-    if quiet:
-        logger.setLevel(logging.ERROR)
-    else:
-        logger.setLevel(logging.DEBUG)
+    # if quiet:
+    #     logger.setLevel(logging.ERROR)
+    # else:
+    #     logger.setLevel(logging.DEBUG)
 
     attempt = 0
     while attempt < MAX_ATTEMPTS:
@@ -82,11 +82,11 @@ async def execute_on_vm(step_name, command, test=False, quiet=False, stdin=False
         try:
             proc = await (create_process(step_name, command, test, stdin))
             stdout, stderr = await proc.communicate()
-            logger.debug(f"\n\n\n\
-            Command executed on VM: {command}\n\
-            Output: {stdout}\n\
-            Error: {stderr}\n\
-            Return code: {proc.returncode}\n\n\n")
+            # logger.debug(f"\n\n\n\
+            # Command executed on VM: {command}\n\
+            # Output: {stdout}\n\
+            # Error: {stderr}\n\
+            # Return code: {proc.returncode}\n\n\n")
             if proc.returncode == 0:
                 if stdout:
                     return stdout.decode(), 0
@@ -101,13 +101,14 @@ async def execute_on_vm(step_name, command, test=False, quiet=False, stdin=False
             if proc.returncode == 1:
                 return "", proc.returncode  
         except Exception as e:
-            logger.warning(
-                f"\nAttempt {attempt}: Exception executing command on VM: {e})\n"
-            )
+            pass
+            # logger.warning(
+            #     f"\nAttempt {attempt}: Exception executing command on VM: {e})\n"
+            # )
         await asyncio.sleep(5)
-    logger.error(f"Failed after {MAX_ATTEMPTS} attempts.")
+    # logger.error(f"Failed after {MAX_ATTEMPTS} attempts.")
     if proc == None:
-        logger.error("Process could not be started. Please check the configuration.")
+        # logger.error("Process could not be started. Please check the configuration.")
         return 1
     return ("", proc.returncode) if 'proc' in locals() else ("", 1)
 
