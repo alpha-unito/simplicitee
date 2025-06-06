@@ -1,7 +1,7 @@
 import os
-from stee.utils.configuration_file import ConfigurationFile
-from stee.utils.ssh import connect_with_jump_chain
-from stee import CONF_FOLDER, IMAGE_FOLDER
+from simplicitee.utils.configuration_file import ConfigurationFile
+from simplicitee.utils.ssh import connect_with_jump_chain
+from simplicitee import CONF_FOLDER, IMAGE_FOLDER
 
 def move_vm(step_name, non_confidential=False):
     # Define paths to the required files

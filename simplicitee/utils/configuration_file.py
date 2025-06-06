@@ -1,6 +1,6 @@
 import os
 import toml
-from stee import CONF_FOLDER
+from simplicitee import CONF_FOLDER
 
 class ConfigurationFile:
     """

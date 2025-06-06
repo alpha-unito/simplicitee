@@ -1,9 +1,9 @@
 import os
 from pathlib import Path
-from stee.utils.configuration_file import ConfigurationFile
-from stee.utils.ssh import connect_with_jump_chain
+from simplicitee.utils.configuration_file import ConfigurationFile
+from simplicitee.utils.ssh import connect_with_jump_chain
 
-from stee import CONF_FOLDER, IMAGE_FOLDER, CURATED_IMAGES_CONFIG_FILE, CURATED_IMAGES_HOST_ALIAS, CURATED_IMAGES_FOLDER
+from simplicitee import CONF_FOLDER, IMAGE_FOLDER, CURATED_IMAGES_CONFIG_FILE, CURATED_IMAGES_HOST_ALIAS, CURATED_IMAGES_FOLDER
 
 def fetch_base_image(step_name):
     """

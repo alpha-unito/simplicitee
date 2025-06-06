@@ -3,7 +3,7 @@ import subprocess
 import sys
 import tempfile
 import json
-from stee import CONF_FOLDER, IMAGE_FOLDER
+from simplicitee import CONF_FOLDER, IMAGE_FOLDER
 
 def run_command(command, input_data=None):
     """Run a shell command and handle errors."""

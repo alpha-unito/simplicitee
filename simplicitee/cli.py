@@ -1,20 +1,20 @@
 import click
 import sys
 import asyncio
-from stee.commands.init import init as init_command
-from stee.commands.fetch_available_configuration import fetch_available_configuration as fetch_available_configuration_command
-from stee.commands.fetch_base_image import fetch_base_image as fetch_base_image_command
-from stee.commands.prepare_image import prepare_image as prepare_image_command
-from stee.commands.encrypt_vm import encrypt_vm as encrypt_vm_command
-from stee.commands.move_vm import move_vm as move_vm_command
-from stee.commands.deploy_vm import deploy_vm as deploy_vm_command
-from stee.commands.teardown_vm import teardown_vm as teardown_vm_command
-from stee.commands.teardown_vm import execute_on_vm as execute_on_vm_command
-from stee.commands.teardown_vm import test_command as test_command_cmd
-from stee.commands.benchmark.boot import benchmark_vm as benchmark_vm_command
-from stee.commands.benchmark.boot import benchmark_non_confidential_vm as benchmark_non_confidential_vm_command
-from stee.commands.benchmark.boot import deploy_non_confidential_vm_test as deploy_non_confidential_vm_test_command
-from stee.commands.inspect_vm import inspect_vm as inspect_vm_command
+from simplicitee.commands.init import init as init_command
+from simplicitee.commands.fetch_available_configuration import fetch_available_configuration as fetch_available_configuration_command
+from simplicitee.commands.fetch_base_image import fetch_base_image as fetch_base_image_command
+from simplicitee.commands.prepare_image import prepare_image as prepare_image_command
+from simplicitee.commands.encrypt_vm import encrypt_vm as encrypt_vm_command
+from simplicitee.commands.move_vm import move_vm as move_vm_command
+from simplicitee.commands.deploy_vm import deploy_vm as deploy_vm_command
+from simplicitee.commands.teardown_vm import teardown_vm as teardown_vm_command
+from simplicitee.commands.teardown_vm import execute_on_vm as execute_on_vm_command
+from simplicitee.commands.teardown_vm import test_command as test_command_cmd
+from simplicitee.commands.benchmark.boot import benchmark_vm as benchmark_vm_command
+from simplicitee.commands.benchmark.boot import benchmark_non_confidential_vm as benchmark_non_confidential_vm_command
+from simplicitee.commands.benchmark.boot import deploy_non_confidential_vm_test as deploy_non_confidential_vm_test_command
+from simplicitee.commands.inspect_vm import inspect_vm as inspect_vm_command
 
 @click.group()
 def stee():

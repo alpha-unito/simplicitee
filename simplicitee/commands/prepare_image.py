@@ -4,7 +4,7 @@ import os
 import shutil
 import threading
 import time
-from stee import CONF_FOLDER, IMAGE_FOLDER
+from simplicitee import CONF_FOLDER, IMAGE_FOLDER
 
 def create_seed_iso(user_data, meta_data, iso_path):
     """

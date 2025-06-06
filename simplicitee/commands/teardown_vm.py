@@ -5,8 +5,8 @@ import shlex
 import traceback
 import sys
 
-from stee import CONF_FOLDER
-from stee.utils.configuration_file import ConfigurationFile
+from simplicitee import CONF_FOLDER
+from simplicitee.utils.configuration_file import ConfigurationFile
 # from streamflow.log_handler import logger
 
 MAX_ATTEMPTS = 1000

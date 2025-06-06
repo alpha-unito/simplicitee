@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2019-09/schema",
+  "$id": "https://streamflow.di.unito.it/schemas/plugins/simplicitee/simplicitee.json",
+  "type": "object",
+  "properties": {
+    "luksPassword": {
+      "type": "string",
+      "title": "LUKS password",
+      "description": "The password used for disk encryption with LUKS"
+    },
+    "stepName": {
+      "type": "string",
+      "title": "Step name",
+      "description": "The name of the Virtual Machine that will execute this step"
+    }
+  },
+  "required": [
+    "luksPassword",
+    "stepName"
+  ],
+  "additionalProperties": false
+}
