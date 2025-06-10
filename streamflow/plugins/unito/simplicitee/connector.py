@@ -9,10 +9,10 @@ from contextlib import redirect_stdout
 from importlib.resources import files
 from typing import Any, cast
 
-from simplicitee.commands.deploy_vm import deploy_vm
+from simplicitee.commands.start import deploy_vm
 from simplicitee.commands.benchmark.boot import deploy_non_confidential_vm_test
-from simplicitee.commands.teardown_vm import create_process, execute_on_vm, teardown_vm
-from simplicitee.commands.inspect_vm import inspect_vm
+from simplicitee.commands.stop import create_process, execute_on_vm, teardown_vm
+from simplicitee.commands.inspect import inspect_vm
 from streamflow.core import utils
 from streamflow.core.data import StreamWrapperContextManager
 from streamflow.core.deployment import ExecutionLocation

@@ -4,8 +4,8 @@ import time
 import csv
 import asyncio
 from time import sleep
-from simplicitee.commands.teardown_vm import execute_on_vm, teardown_vm
-from simplicitee.commands.deploy_vm import create_vm_configuration_file, start_ssh_tunnel, stop_ssh_tunnel, launch_remote_vm, attest_vm
+from simplicitee.commands.stop import execute_on_vm, teardown_vm
+from simplicitee.commands.start import create_vm_configuration_file, start_ssh_tunnel, stop_ssh_tunnel, launch_remote_vm, attest_vm
 from simplicitee import CONF_FOLDER
 from simplicitee.utils.configuration_file import ConfigurationFile
 

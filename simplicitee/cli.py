@@ -7,14 +7,14 @@ from simplicitee.commands.fetch_base_image import fetch_base_image as fetch_base
 from simplicitee.commands.prepare_image import prepare_image as prepare_image_command
 from simplicitee.commands.encrypt_vm import encrypt_vm as encrypt_vm_command
 from simplicitee.commands.move_vm import move_vm as move_vm_command
-from simplicitee.commands.deploy_vm import deploy_vm as deploy_vm_command
-from simplicitee.commands.teardown_vm import teardown_vm as teardown_vm_command
-from simplicitee.commands.teardown_vm import execute_on_vm as execute_on_vm_command
-from simplicitee.commands.teardown_vm import test_command as test_command_cmd
+from simplicitee.commands.start import deploy_vm as deploy_vm_command
+from simplicitee.commands.stop import teardown_vm as teardown_vm_command
+from simplicitee.commands.stop import execute_on_vm as execute_on_vm_command
+from simplicitee.commands.stop import test_command as test_command_cmd
 from simplicitee.commands.benchmark.boot import benchmark_vm as benchmark_vm_command
 from simplicitee.commands.benchmark.boot import benchmark_non_confidential_vm as benchmark_non_confidential_vm_command
 from simplicitee.commands.benchmark.boot import deploy_non_confidential_vm_test as deploy_non_confidential_vm_test_command
-from simplicitee.commands.inspect_vm import inspect_vm as inspect_vm_command
+from simplicitee.commands.inspect import inspect_vm as inspect_vm_command
 
 @click.group()
 def stee():
@@ -116,17 +116,17 @@ def move_vm(step_name, non_confidential=False):
     """
     move_vm_command(step_name, non_confidential=non_confidential)
 
-@stee.command()
-@click.option('--step_name', required=True, help="Step name.")
-@click.option('--luks_password', required=True, help="LUKS password for encryption.")
+@stee.command(name='start')
+@click.option('--luks-password', required=True, help="LUKS password for encryption.")
+@click.argument('step_name', required=True)
 def deploy_vm(step_name, luks_password):
     """
     Deploy a VM image.
     """
     asyncio.run(deploy_vm_command(step_name, luks_password))
 
-@stee.command()
-@click.option('--step_name', required=True, help="Step name.")
+@stee.command(name='stop')
+@click.argument('step_name', required=True)
 def teardown_vm(step_name):
     """
     Execute a command on the VM.
@@ -142,23 +142,23 @@ def test_command(step_name):
     asyncio.run(test_command_cmd(step_name))
 
 
-@stee.command()
-@click.option('--step_name', required=True, help="Step name.")
+@stee.command(name="exec")
 @click.option('--test', is_flag=True, help="Run in test mode.")
 @click.option('--quiet', is_flag=True, help="Run in quiet mode.")
 @click.option('--stdin', is_flag=True, help="Run with stdin enabled on PIPE")
+@click.argument('step_name', required=True)
 @click.argument('command', nargs=-1, required=True)
 def execute_on_vm(step_name, command, test=False, quiet=False, stdin=False):
     """
     Execute a command on the VM.
 
     Example:
-        stee execute-on-vm --step_name name -- ls -l /etc
+        stee exec STEP_NAME -- ls -l /etc
     """
     sys.exit(asyncio.run(execute_on_vm_command(step_name, command, test=test, quiet=quiet, stdin=stdin)))
 
-@stee.command()
-@click.option('--step_name', required=True, help="Step name.")
+@stee.command(name="inspect")
+@click.argument('step_name', required=True)
 def inspect_vm(step_name):
     """
     Inspect the VM and return its configuration.
@@ -186,8 +186,8 @@ def benchmark_non_confidential_vm(step_name, iterations=10):
     """
     benchmark_non_confidential_vm_command(step_name, iterations=iterations)
 
-@test.command()
-@click.option('--step_name', required=True, help="Step name.")
+@test.command(name='start')
+@click.argument('step_name', required=True)
 def deploy_non_confidential_vm(step_name):
     """
     Deploy a non-confidential VM image.

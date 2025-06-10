@@ -1,4 +1,4 @@
-from simplicitee.commands.teardown_vm import execute_on_vm
+from simplicitee.commands.stop import execute_on_vm
 
 async def inspect_vm(step_name):
     hostname, _ = await execute_on_vm(step_name, ["hostname"], test=True)
