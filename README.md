@@ -3,10 +3,11 @@ SimpliciTEE is an intermediary tool between the user and a cloud provider. Its a
 
 In this repository is presented a Proof-Of-Concept of SimpliciTEE. This POC is able to works with confidential AMD SEV-SNP virtual machine. In the future, we plan to extend and generalized for other confidential architecture like Intel TDX VM and process-based Intel SGX.
 
-# Tested configuration
+## Tested configuration
 Linux
 
-# Cloud configuration requirements
+## Cloud configuration requirements
+
 In order to run a confidential application, it is necessary that the remote location (i.e., the Cloud Service Provider) provides the confidential setup. The CSP must install confidential hardware (e.g., AMD SEV-SNP CPUs).
 
 Furthermore for each enabled `USER`, the CSP has to provide a `/etc/stee/USER/available_configuration.toml` configuration file that specify the available option like that:
@@ -30,7 +31,8 @@ type = "bridge"
 
 SimpliciTEE will help the user during the design phase to setup the VM options in an easy interactive way, or taking defualt values.
 
-# Local requirements
+## Local requirements
+
 SimpliciTEE will run locally in respect to the user. So the user machine needs a list of tool to prepare, build and manage the confidential VM:
 - python3
 - python3.10-venv
@@ -53,12 +55,16 @@ pip install .
 # or pip install .[streamflow]
 ```
 
-# How to use: design phase
+## How to use: design phase
+
 In this phase the user prepares the VM to be executed in a confidential setting.
 
 The first command initializes the local folder (in `~/.stee`) for the step. The identification name is the timestamp of the execution of the following command. It is possible also to append a suffix name with `--suffix_step_name` option. This command creates a `conf.toml` file that will contain all the informations to execute the application in a remote environment. SSH is used to access the remote machine, and an arbitrary SSH config file is given with `--ssh_config_path`. The `--host_name` option specifies which is the host to connect in the SSH config file, and the `--home_folder` indicates which is the folder where operate in the remote machine.
 ```bash
-stee init --ssh_config_path ~/.ssh/config --host_name santis-2.maas --home_folder /home/ubuntu/csp_home
+stee init                             \
+  --ssh_config_path ~/.ssh/config     \
+  --host_name santis-2.maas           \
+  --home_folder /home/ubuntu/csp_home
 ```
 
 Once the `conf.toml` is inizialized in the right folder, it is necessary to fetch the configuration availbale in the remote machine. For this aim, the remote CSP provides a `/etc/stee/USER/available_configuration.toml`. The user has two option, the former is to give just the `--step_name` option and select iteratively all the options. The latter is to use the `--default` flag that select automatically the first option given by the CSP.
@@ -100,25 +106,34 @@ stee move-vm --step_name 20250521084621
 stee move-vm --step_name 20250521084621 --non_confidential
 ```
 
-# How to use: runtime phase
+## How to use: runtime phase
+
 To start, attest and unlock the VM on the remote machine
+
 ```bash
-stee deploy-vm --step_name 20250521084621 --luks_password 1234
-# or deploy the non-confidential VM
-stee test deploy-non-confidential-vm --step_name 20250521084621
+stee start --luks-password 1234 20250521084621
+```
+
+or deploy the non-confidential VM
+
+```bash
+stee test start 20250521084621
 ```
 
 To shutdown the VM
+
 ```bash
-stee teardown-vm --step_name 20250521084621
+stee stop 20250521084621
 ```
 
 To execute an arbitrary command in the VM
+
 ```bash
-stee execute-on-vm --step_name 20250521084621 --test -- "ls -la"
+stee exec 20250521084621 -- "ls -la"
 ```
 
-### General secondary advices
+## General secondary advices
+
 If you already use cloud-init use `sudo cloud-init clean` and reboot the VM.
 
 To not run QEMU as root in the cloud provider machine:
