@@ -1,0 +1,24 @@
+# Guard against double-loading
+[[ ${COMMON_SH:-} ]] && return 0; COMMON_SH=1
+
+# Strict mode (adjust to taste)
+set -euo pipefail
+IFS=$'\n\t'
+
+# Resolve this file's dir, even through symlinks
+_common_source=${BASH_SOURCE[0]}
+while [ -h "$_common_source" ]; do
+  _dir=$(cd -P -- "$(dirname -- "$_common_source")" && pwd)
+  _common_source=$(readlink "$_common_source")
+  [[ $_common_source != /* ]] && _common_source="$_dir/$_common_source"
+done
+COMMON_DIR=$(cd -P -- "$(dirname -- "$_common_source")" && pwd)
+REPO_ROOT=$(cd -- "$COMMON_DIR/.." && pwd)
+
+# Load logger and vars
+source "$REPO_ROOT/lib/logger.sh"
+source "$REPO_ROOT/lib/vars.sh"
+
+# Useful helpers
+die() { log_error '%s\n' "$*" >&2; exit 1; }
+need() { command -v "$1" >/dev/null || { log_error "Missing tool: $1"; exit 1; }; }

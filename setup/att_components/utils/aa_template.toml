@@ -1,0 +1,8 @@
+[token_configs] 
+# Point AA at Trustee's built-in Attestation Service (CoCo-AS) 
+[token_configs.coco_as] 
+url = "http://AS_IP:AS_PORT" 
+
+# Where to fetch the attestation result / tokens for KBS 
+[token_configs.kbs] 
+url = "http://KBS_IP:KBS_PORT"

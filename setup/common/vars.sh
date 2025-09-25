@@ -1,0 +1,1 @@
+# export ATT_COMPONENTS_DIR=$(pwd)/../att_components/target
