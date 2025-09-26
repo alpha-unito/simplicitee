@@ -27,6 +27,7 @@ need qemu-nbd
 need fdisk
 need awk
 need blkid
+need_root
 
 cleanup() {
   set +e

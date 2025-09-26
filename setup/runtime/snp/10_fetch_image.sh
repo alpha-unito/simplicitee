@@ -3,6 +3,7 @@ set -euo pipefail
 
 # Load common
 source "$(dirname -- "${BASH_SOURCE[0]}")/../../common/base.sh"
+need_root
 
 # -------------------------------------------------------------------
 # Inputs (override via env)
@@ -42,6 +43,7 @@ trap cleanup EXIT
 # Download the base cloud image if missing
 if [ ! -f "$OUT" ]; then
   log_info "Downloading Ubuntu Plucky cloud image..."
+  mkdir -p "$TARGET_DIR"
   curl -L "$URL" -o "$OUT"
 else
   log_info "Image already exist: $OUT"
@@ -114,7 +116,7 @@ esac
 # Detach
 sudo qemu-nbd -d "$NBD_DEV" || true
 
-# 5) Show final info
+# Show final info
 log_info "Final image info:"
 qemu-img info "$OUT"
 

@@ -3,10 +3,13 @@ set -euo pipefail
 
 # Load common
 source "$(dirname -- "${BASH_SOURCE[0]}")/../common/base.sh"
+need_root
 
 BUILD_DIR="${BUILD_DIR:-$(pwd)/build}"
 TARGET_DIR="${TARGET_DIR:-$(pwd)/target}"
 TRUSTEE_DIR="${TRUSTEE_DIR:-$BUILD_DIR/trustee}"
+TRUSTEE_VERSION="v0.14.0"
+# KBS_CONFIG_FILE="${KBS_CONFIG_FILE:-$TRUSTEE_DIR/kbs/config/docker-compose/kbs-config.toml}"
 KBS_CLIENT="${KBS_CLIENT:-$TRUSTEE_DIR/target/release/kbs-client}"
 AUTH_PRIVATE_KEY="${AUTH_PRIVATE_KEY:-$TRUSTEE_DIR/kbs/config/private.key}"
 AUTH_PUBLIC_KEY="${AUTH_PUBLIC_KEY:-$TRUSTEE_DIR/kbs/config/public.pub}"
@@ -15,11 +18,11 @@ DEBUG="${DEBUG:-1}" # Set to 1 to run trustee components in debug mode
 # Cleaning function
 cleanup() {
   cd "$TRUSTEE_DIR"
-  log_info "Removing trustee components (KBS, AS and RVPS)..."
+  log_info "Removing trustee components (KBS, AS and RVPS)"
   docker compose down --rmi all
-  log_info "Removing trustee build dir %s..." "$BUILD_DIR"
+  log_info "Removing trustee build dir %s" "$BUILD_DIR"
   sudo rm -rf "$BUILD_DIR"
-  log_info "Removing trustee target dir %s..." "$TARGET_DIR"
+  log_info "Removing trustee target dir %s" "$TARGET_DIR"
   sudo rm -rf "$TARGET_DIR"
   exit 0
 }
@@ -29,12 +32,14 @@ if [[ "${1:-}" == "clean" ]]; then
   cleanup
 fi
 
+need openssl
+
 # Clone trustee repo if not already present
 mkdir -p "$BUILD_DIR"
 if [ ! -d "$TRUSTEE_DIR" ]; then
-  git clone https://github.com/confidential-containers/trustee.git "$TRUSTEE_DIR"
+  git clone --branch "$TRUSTEE_VERSION" --single-branch https://github.com/confidential-containers/trustee.git "$TRUSTEE_DIR"
   # Replacing admin key (used later to update resources and policies)
-  log_info "Generating new admin keypair..."
+  log_info "Generating new admin keypair"
   sudo openssl genpkey -algorithm ed25519 -out ${AUTH_PRIVATE_KEY}
   sudo openssl pkey -in ${AUTH_PRIVATE_KEY} -pubout -out ${AUTH_PUBLIC_KEY}
 fi
@@ -42,11 +47,11 @@ fi
 # Start KBS, AS and RVPS via docker-compose
 cd "$TRUSTEE_DIR"
 if [ "$DEBUG" -ne 0 ]; then
-  log_info "Starting trustee components (KBS, AS and RVPS) in debug mode..."
+  log_info "Starting trustee components (KBS, AS and RVPS) in debug mode"
   echo "RUST_LOG=debug" > debug.env
   docker compose --env-file debug.env up -d
 else
-  log_info "Starting trustee components (KBS, AS and RVPS)..."
+  log_info "Starting trustee components (KBS, AS and RVPS)"
   docker compose up -d
 fi
 
@@ -62,7 +67,7 @@ log_info "Trustee services (KBS, AS and RVPS) are up."
 if [[ -x "$KBS_CLIENT" ]]; then
   log_info "Using existing kbs-client at %s" "$KBS_CLIENT"
 else
-  log_info "kbs-client not found/executable at %s — building..." "$KBS_CLIENT"
+  log_info "kbs-client not found/executable at %s — building it" "$KBS_CLIENT"
 
   if ! command -v cargo >/dev/null; then
     log_error "cargo not found in PATH"; exit 127

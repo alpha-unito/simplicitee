@@ -16,9 +16,19 @@ COMMON_DIR=$(cd -P -- "$(dirname -- "$_common_source")" && pwd)
 REPO_ROOT=$(cd -- "$COMMON_DIR/.." && pwd)
 
 # Load logger and vars
-source "$REPO_ROOT/lib/logger.sh"
-source "$REPO_ROOT/lib/vars.sh"
+source "$REPO_ROOT/common/logger.sh"
+source "$REPO_ROOT/common/vars.sh"
 
 # Useful helpers
 die() { log_error '%s\n' "$*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null || { log_error "Missing tool: $1"; exit 1; }; }
+need_root() { 
+  # Asks sudo once at the beginning
+  if [[ $EUID -ne 0 ]]; then
+    # If sudo works without prompting, great; otherwise fall back to interactive -v.
+    if ! sudo -n true 2>/dev/null; then
+      log_info "Requesting sudo permissions"
+      sudo -v || { log_error "Sudo permissions are required"; exit 1; }
+    fi
+  fi 
+}
