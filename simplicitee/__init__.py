@@ -4,6 +4,7 @@ PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 
 # Define the local configuration folder path and the image folder name
 CONF_FOLDER = os.path.expanduser("~/.stee/")
+CONF_FILE_NAME = "conf.toml"
 IMAGE_FOLDER = "image/"
 
 # Define the remote configuration folder path and configuration file name

@@ -1,8 +1,8 @@
 import os
 from datetime import datetime
 
-from simplicitee import CONF_FOLDER
-from simplicitee.utils.configuration_file import ConfigurationFile
+from simplicitee import CONF_FOLDER, CONF_FILE_NAME
+from simplicitee.utils.cf import *
 
 
 def init(ssh_config_path, host_name, home_folder, suffix_step_name=""):
@@ -27,17 +27,14 @@ def init(ssh_config_path, host_name, home_folder, suffix_step_name=""):
     os.makedirs(folder_path, exist_ok=True)
 
     # Define the file name as 'conf.toml' inside the timestamp folder
-    file_name = "conf.toml"
-    file_path = os.path.join(folder_path, file_name)
+    file_path = os.path.join(folder_path, CONF_FILE_NAME)
 
     print(f"Creating configuration file: {file_path}")
-
-    # Use the ConfigurationFile class to manage the TOML file
-    try:
-        config = ConfigurationFile(file_path)
-        config.set_ssh_config(path=ssh_config_path, host=host_name, home=home_folder)
-        print(f"Configuration file created successfully at {file_path}")
-        return timestamp
-    except Exception as e:
-        print(f"Error creating configuration file: {e}")
-        return None
+    # Create a new config
+    mgr = ConfigManager(file_path)
+    cfg = mgr.populate_empty()
+    cfg = mgr.update("ssh_config.path", ssh_config_path)
+    cfg = mgr.update("ssh_config.host", host_name)
+    cfg = mgr.update("ssh_config.remote_home", home_folder)
+    print("Created:", cfg.model_dump_json(indent=2))
+    return timestamp

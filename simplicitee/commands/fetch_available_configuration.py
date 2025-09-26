@@ -1,6 +1,7 @@
 from simplicitee.utils.ssh import resolve_host_config, execute_remote_command
-from simplicitee.utils.configuration_file import ConfigurationFile
-from simplicitee import CONF_FOLDER, CPS_STEE_FOLDER, CSP_CONFIGURATION_FILE_NAME
+# from simplicitee.utils.configuration_file import ConfigurationFile
+from simplicitee.utils.cf import *
+from simplicitee import CONF_FOLDER, CONF_FILE_NAME, CPS_STEE_FOLDER, CSP_CONFIGURATION_FILE_NAME
 import os
 import toml
 
@@ -22,29 +23,24 @@ def fetch_available_configuration(step_name, default=False):
     """
 
     # Define the path to the configuration file
-    config_file_path = os.path.join(CONF_FOLDER, step_name, "conf.toml")
+    config_file_path = os.path.join(CONF_FOLDER, step_name, CONF_FILE_NAME)
 
     # Load the configuration file
-    config = ConfigurationFile(config_file_path)
-    ssh_config = config.get_ssh_config()
-
-    # Extract SSH configuration details
-    ssh_config_path = ssh_config.get("path")
-    host_name = ssh_config.get("host")
-    home_folder = ssh_config.get("home")
-
-    if not ssh_config_path or not host_name or not home_folder:
+    mgr = ConfigManager(config_file_path)
+    cfg = mgr.load()
+    if not cfg.ssh_config.path or not cfg.ssh_config.host or not cfg.ssh_config.remote_home:
         print("SSH configuration is incomplete. Ensure 'path', 'host', and 'home' are set in the TOML file. Maybe you need to run 'stee init' first?")
         return
 
     # Resolve the host configuration
-    host_cfg = resolve_host_config(ssh_config_path, host_name)
+    host_cfg = resolve_host_config(cfg.ssh_config.path, cfg.ssh_config.host)
     user = host_cfg.get('user')
 
     # Fetch the available configuration from the remote machine
     remote_configuration_path = f"{CPS_STEE_FOLDER}{user}/{CSP_CONFIGURATION_FILE_NAME}"
-    command = f"cat {remote_configuration_path}"
-    output = execute_remote_command(ssh_config_path, host_name, command)
+    command = f"ls -la"
+    output = execute_remote_command(cfg.ssh_config.path, cfg.ssh_config.host, command)
+    
     available_config = toml.loads(output)
 
     # Helper to choose from list or return the value
