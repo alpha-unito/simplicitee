@@ -27,12 +27,20 @@ cleanup() {
   exit 0
 }
 
+start(){
+  log_info "Starting trustee components (KBS, AS and RVPS)"
+  cd "$TRUSTEE_DIR"
+  docker compose up -d
+  exit 0
+}
+
 # If $1 is "clean", run cleanup and exit
 if [[ "${1:-}" == "clean" ]]; then
   cleanup
 fi
 
 need openssl
+need docker compose
 
 # Clone trustee repo if not already present
 mkdir -p "$BUILD_DIR"
@@ -68,11 +76,13 @@ if [[ -x "$KBS_CLIENT" ]]; then
   log_info "Using existing kbs-client at %s" "$KBS_CLIENT"
 else
   log_info "kbs-client not found/executable at %s — building it" "$KBS_CLIENT"
+  log_info "Installing useful packages for building kbs-client"
+  sudo apt-get install -y build-essential pkg-config libtss2-dev
 
   if ! command -v cargo >/dev/null; then
     log_error "cargo not found in PATH"; exit 127
   fi
-
+  
   cargo build -p kbs-client --release
 
   # Re-check after build

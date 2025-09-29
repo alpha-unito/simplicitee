@@ -34,6 +34,7 @@ fi
 cd "$BUILD_DIR/amdese-amdsev"
 git checkout "$AMDSE_COMMIT"
 log_info "Building amdese-amdsev OVMF.fd"
+sudo apt-get install -y uuid-dev python-is-python3 iasl nasm ninja-build python3-distutils libssl-dev
 ./build.sh ovmf
 log_info "Copying OVMF.fd to %s" "$TARGET_DIR"
 cp usr/local/share/qemu/OVMF.fd "$TARGET_DIR"

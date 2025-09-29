@@ -40,6 +40,65 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# --- helpers (put these near the top, after your need/need_root) ---
+version_lt() { dpkg --compare-versions "$1" lt "$2"; }
+e2fsck_ver() { e2fsck -V 2>&1 | head -n1 | sed -n 's/.* \([0-9.]\+\).*/\1/p'; }
+is_mounted() { findmnt -n -o TARGET --source "$1" >/dev/null 2>&1; }
+has_orphan_file() { sudo dumpe2fs -h "$1" 2>/dev/null | grep -qi '\borphan_file\b'; }
+
+run_e2fs_host() {
+  sudo e2fsck -f -y "$1"
+  sudo resize2fs "$1"
+}
+
+run_e2fs_container() {
+  local dev="$1"
+  local image="${E2FSPROGS_IMAGE:-ubuntu:24.04}"  # ships e2fsprogs >= 1.47
+  need docker
+  log_warn "Using $image for newer e2fsprogs to handle modern ext4 features"
+  sudo docker run --rm --privileged --pid=host -v /dev:/dev "$image" \
+    bash -lc 'apt-get update >/dev/null &&
+              apt-get install -y e2fsprogs >/dev/null &&
+              e2fsck -f -y '"$dev"' &&
+              resize2fs '"$dev"
+}
+
+safe_e2fs_grow() {
+  local part="$1"
+  # refuse if mounted
+  if is_mounted "$part"; then
+    die "Refusing to run e2fsck/resize2fs: $part is mounted"
+  fi
+
+  # try host tools first
+  set +e
+  host_out=$(run_e2fs_host "$part" 2>&1); host_rc=$?
+  set -e
+  if [ $host_rc -eq 0 ]; then
+    log_info "Host e2fsprogs succeeded"
+    return 0
+  fi
+
+  # detect "too old" cases
+  if echo "$host_out" | grep -qi 'unsupported feature\|Get a newer version'; then
+    :
+  else
+    # Maybe the host resize failed for another reason—surface it.
+    echo "$host_out" 1>&2
+    die "e2fsck/resize2fs failed on host"
+  fi
+
+  # version gate: if ext4 has orphan_file and host e2fsck < 1.47, use container
+  ver=$(e2fsck_ver || echo 0)
+  if has_orphan_file "$part" && version_lt "$ver" 1.47; then
+    run_e2fs_container "$part"
+  else
+    # Even if version check didn’t trigger, explicit error asked for newer tools—use container anyway.
+    run_e2fs_container "$part"
+  fi
+}
+# --- end helpers ---
+
 # Download the base cloud image if missing
 if [ ! -f "$OUT" ]; then
   log_info "Downloading Ubuntu Plucky cloud image..."
@@ -98,12 +157,10 @@ sudo growpart "$NBD_DEV" "$PARTNUM" || die "growpart failed"
 command -v partprobe >/dev/null 2>&1 && sudo partprobe "$NBD_DEV" || true
 sleep 1
 
-# Grow filesystem (ext4 offline). XFS/Btrfs require online grow inside the guest.
 case "${ROOT_FSTYPE:-}" in
   ext4|"")
     log_info "Running e2fsck + resize2fs on $ROOT_PART..."
-    sudo e2fsck -f -y "$ROOT_PART" || true
-    sudo resize2fs "$ROOT_PART"
+    safe_e2fs_grow "$ROOT_PART"
     ;;
   xfs|btrfs)
     log_warn "$ROOT_FSTYPE cannot be grown offline. The partition was expanded but you must grow the filesystem inside the guest after first boot."
