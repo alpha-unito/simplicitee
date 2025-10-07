@@ -1,9 +1,11 @@
 import os
 from datetime import datetime
+import logging
 
 from simplicitee import CONF_FOLDER, CONF_FILE_NAME
 from simplicitee.utils.cf import *
-
+from simplicitee.utils import get_logger
+log = get_logger('simplicitee.some_component', level=logging.DEBUG)
 
 def init(ssh_config_path, host_name, home_folder, suffix_step_name=""):
     """
@@ -36,5 +38,6 @@ def init(ssh_config_path, host_name, home_folder, suffix_step_name=""):
     cfg = mgr.update("ssh_config.path", ssh_config_path)
     cfg = mgr.update("ssh_config.host", host_name)
     cfg = mgr.update("ssh_config.remote_home", home_folder)
-    print("Created:", cfg.model_dump_json(indent=2))
+    log.info(f"Configuration initialized in {file_path}")
+    log.debug(f"Configuration initialized in {file_path}")
     return timestamp
