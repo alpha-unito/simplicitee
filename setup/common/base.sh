@@ -14,7 +14,9 @@ while [ -h "$_common_source" ]; do
 done
 COMMON_DIR=$(cd -P -- "$(dirname -- "$_common_source")" && pwd)
 REPO_ROOT=$(cd -- "$COMMON_DIR/.." && pwd)
-SYSTEM_TARGET_DIR="/etc/simplicitee"
+CONFIG_DIR="$REPO_ROOT/config"
+IMAGE_DIR="$REPO_ROOT/image"
+TEE_DIR="$IMAGE_DIR/tee"
 
 # Load logger and vars
 source "$REPO_ROOT/common/logger.sh"
@@ -29,7 +31,7 @@ need_root() {
     # If sudo works without prompting, great; otherwise fall back to interactive -v.
     if ! sudo -n true 2>/dev/null; then
       log_info "Requesting sudo permissions"
-      sudo -v || { log_error "Sudo permissions are required"; exit 1; }
+      sudo -v || { log_error "sudo permissions are required"; exit 1; }
     fi
   fi 
 }
