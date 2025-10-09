@@ -52,11 +52,27 @@ python3 -m venv ~/.virtualenvs/stee
 source ~/.virtualenvs/stee/bin/activate
 pip install -r requirements.txt
 pip install .
-# or pip install .[streamflow]
+pip install .[streamflow]
+```
+
+## How to use: build phase
+In this phase the user builds the necessary components to run a confidential workflow. That means:
+- Building and installing the componenets of trustee in order to perform the attestation;
+- Fetching the VM that is able to run in confidential mode (e.g. Ubuntu 25.04 for AMD SEV-SNP)
+
+### Building attestation/measuring components
+```bash
+cd att_components
+./att_components_setup.sh
+```
+
+### Fetching VM
+```bash
+cd runtime/no-cc # or snp
+./fetch_image.sh
 ```
 
 ## How to use: design phase
-
 In this phase the user prepares the VM to be executed in a confidential setting.
 
 The first command initializes the local folder (in `~/.stee`) for the step. The identification name is the timestamp of the execution of the following command. It is possible also to append a suffix name with `--suffix_step_name` option. This command creates a `conf.toml` file that will contain all the informations to execute the application in a remote environment. SSH is used to access the remote machine, and an arbitrary SSH config file is given with `--ssh_config_path`. The `--host_name` option specifies which is the host to connect in the SSH config file, and the `--home_folder` indicates which is the folder where operate in the remote machine.
@@ -64,7 +80,8 @@ The first command initializes the local folder (in `~/.stee`) for the step. The 
 stee init                             \
   --ssh_config_path ~/.ssh/config     \
   --host_name santis-2.maas           \
-  --home_folder /home/ubuntu/csp_home
+  --home_folder /home/ubuntu/csp_home \
+  --hardware_type nocc | tdx | snp
 ```
 
 Once the `conf.toml` is inizialized in the right folder, it is necessary to fetch the configuration availbale in the remote machine. For this aim, the remote CSP provides a `/etc/stee/USER/available_configuration.toml`. The user has two option, the former is to give just the `--step_name` option and select iteratively all the options. The latter is to use the `--default` flag that select automatically the first option given by the CSP.

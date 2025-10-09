@@ -31,12 +31,13 @@ stee.add_command(test)
 @click.option('--ssh_config_path', required=True, type=click.Path(exists=True), help="Path to the SSH config file.")
 @click.option('--host_name', required=True, help="Hostname in the config file.")
 @click.option('--home_folder', required=True, help="Home folder for the SSH connection.")
+@click.option('--hardware_type', required=True, help="Hardware type.")
 @click.option('--suffix_step_name', default="", help="Optional step suffix name.")
-def init(ssh_config_path, host_name, home_folder, suffix_step_name):
+def init(ssh_config_path, host_name, home_folder, hardware_type, suffix_step_name):
     """
     Initialize the step configuration file.
     """
-    init_command(ssh_config_path, host_name, home_folder, suffix_step_name)
+    init_command(ssh_config_path, host_name, home_folder, hardware_type, suffix_step_name)
 
 @stee.command()
 @click.option('--step_name', required=True, help="Step name.")

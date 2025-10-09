@@ -53,4 +53,9 @@ deactivate
 log_info "Copying sev-snp-measure tool to %s" "$TARGET_DIR"
 cp venv-snp-measure/bin/sev-snp-measure "$TARGET_DIR"
 
+# Move the components to the system target dir
+log_info "Moving built components to %s" "$SYSTEM_TARGET_DIR"
+sudo mkdir -p "$SYSTEM_TARGET_DIR/runtime/snp/"
+sudo mv "$TARGET_DIR/OVMF.fd" "$SYSTEM_TARGET_DIR/runtime/snp/"
+sudo mv "$TARGET_DIR/sev-snp-measure" "$SYSTEM_TARGET_DIR/runtime/snp/"
 # ./sev-snp-measure.py --mode snp --ovmf ../OVMF.fd --vcpus 4 --vcpu-type EPYC-v4 > measurement.txt

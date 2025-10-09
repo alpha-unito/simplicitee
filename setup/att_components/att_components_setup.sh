@@ -13,7 +13,8 @@ TRUSTEE_VERSION="v0.14.0"
 KBS_CLIENT="${KBS_CLIENT:-$TRUSTEE_DIR/target/release/kbs-client}"
 AUTH_PRIVATE_KEY="${AUTH_PRIVATE_KEY:-$TRUSTEE_DIR/kbs/config/private.key}"
 AUTH_PUBLIC_KEY="${AUTH_PUBLIC_KEY:-$TRUSTEE_DIR/kbs/config/public.pub}"
-DEBUG="${DEBUG:-1}" # Set to 1 to run trustee components in debug mode
+# Set to 1 to run trustee components in debug mode
+DEBUG="${DEBUG:-1}" 
 
 # Cleaning function
 cleanup() {
@@ -101,5 +102,8 @@ need $KBS_CLIENT
 # Copying tool and key to target dir
 log_info "Copying kbs-client and admin private key to %s" "$TARGET_DIR"
 mkdir -p "$TARGET_DIR"
+sudo mkdir -p "$SYSTEM_TARGET_DIR"
 cp "$KBS_CLIENT" "$TARGET_DIR"
 sudo cp "$AUTH_PRIVATE_KEY" "$TARGET_DIR/private.key"
+sudo cp "$KBS_CLIENT" "$SYSTEM_TARGET_DIR"
+sudo cp "$AUTH_PRIVATE_KEY" "$SYSTEM_TARGET_DIR/private.key"

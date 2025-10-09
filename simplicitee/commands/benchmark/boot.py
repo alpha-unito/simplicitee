@@ -7,7 +7,7 @@ from time import sleep
 from simplicitee.commands.stop import execute_on_vm, teardown_vm
 from simplicitee.commands.start import create_vm_configuration_file, start_ssh_tunnel, stop_ssh_tunnel, launch_remote_vm, attest_vm
 from simplicitee import CONF_FOLDER
-from simplicitee.utils.configuration_file import ConfigurationFile
+# from simplicitee.utils.configuration_file import ConfigurationFile
 
 def deploy_vm(step_name, password):
     """

@@ -17,9 +17,9 @@ ATT_COMPONENTS_DIR="${ATT_COMPONENTS_DIR:-$REPO_ROOT/att_components/utils}"
 AA_CONFIG="${AA_CONFIG:-${ATT_COMPONENTS_DIR}/aa_template.toml}"
 CDH_CONFIG="${CDH_CONFIG:-${ATT_COMPONENTS_DIR}/cdh_template.toml}"
 # The following are used to substitute variables in the config files
-AS_IP="${AS_IP:-192.168.122.1}"
+AS_IP="${AS_IP:-130.192.212.209}"
 AS_PORT="${AS_PORT:-50004}"
-KBS_IP="${KBS_IP:-192.168.122.1}"
+KBS_IP="${KBS_IP:-130.192.212.209}"
 KBS_PORT="${KBS_PORT:-8080}"
 # -------------------------------------------------------------------
 

@@ -1,5 +1,5 @@
 import os
-from simplicitee.utils.configuration_file import ConfigurationFile
+# from simplicitee.utils.configuration_file import ConfigurationFile
 from simplicitee.utils.ssh import connect_with_jump_chain
 from simplicitee import CONF_FOLDER, IMAGE_FOLDER
 

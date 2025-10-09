@@ -1,305 +1,240 @@
-import os
-import toml
-from simplicitee import CONF_FOLDER
+from __future__ import annotations
+from typing import Optional, Literal, Any, Dict, get_args
+from pathlib import Path
 
-class ConfigurationFile:
+from pydantic import BaseModel, ValidationError, model_validator
+from tomlkit import parse as toml_parse, dumps as toml_dumps
+from tomlkit import document as toml_document
+
+
+# ---------- Schema ----------
+class SSHConfig(BaseModel):
+    path: str
+    host: str
+    remote_home: str
+
+class Attestation(BaseModel):
+    kbs_url: str
+    kbs_client: str
+    kbs_admin_key: str
+
+class Runtime(BaseModel):
+    vcpu: int
+    memory: int
+    hypervisor: str
+    ip_address: str
+    mac_address: str
+
+# Hardware-specific sections (add fields as you need)
+class NoCCConfig(BaseModel):
+    pass
+
+class SNPConfig(BaseModel):
+    cpu_family: str
+
+class ESConfig(BaseModel):
+    pass
+
+class SEVConfig(BaseModel):
+    pass
+
+class TDXConfig(BaseModel):
+    pass
+
+class SGXConfig(BaseModel):
+    pass
+
+HardwareType = Literal["nocc", "snp", "es", "sev", "tdx", "sgx"]
+# Tuple of hardware keys derived from the Literal so we have a single source of truth
+HARDWARE_KEYS = tuple(get_args(HardwareType))
+
+class Config(BaseModel):
+    ssh_config: SSHConfig
+    attestation: Attestation
+    data_protection_conf: str
+    runtime: Runtime
+
+    # Chosen type
+    hardware_type: HardwareType
+
+    # Optional per-type sections (only the chosen one must be present)
+    nocc: Optional[NoCCConfig] = None
+    snp: Optional[SNPConfig] = None
+    es: Optional[ESConfig] = None
+    sev: Optional[SEVConfig] = None
+    tdx: Optional[TDXConfig] = None
+    sgx: Optional[SGXConfig] = None
+
+    @model_validator(mode="after")
+    def validate_hardware_singleton(self):
+        hw = self.hardware_type
+        sections = {k: getattr(self, k) for k in HARDWARE_KEYS}
+        present = [k for k, v in sections.items() if v is not None]
+        if len(present) != 1 or present[0] != hw:
+            raise ValueError(
+                "Exactly one hardware-specific section must be defined and it must match hardware_type."
+            )
+        return self
+
+    def to_dict(self) -> dict:
+        return self.model_dump(exclude_none=True)
+
+# ---------- Manager ----------
+class ConfigManager:
     """
-    A class to manage a TOML configuration file with the following structure:
-
-    [ssh_config]
-    path = STRING
-    host = STRING
-    home = STRING
-
-    [hardware]
-    type = STRING
-
-    [vm]
-    cpu_family = STRING
-    vcpu_count = INTEGER
-    ovmf_file = STRING
-    kernel_file = STRING
-    initrd_file = STRING
-    kernel_cmdline = STRING
-    guest_policy = INTEGER
-
-    [launch]
-    hypervisor = STRING
-    memory = INTEGER
-
-    [launch.network]
-    type = STRING
-    ip_address = STRING
-    mac_address = STRING
+    Manages a TOML config file with validation and easy updates.
+    - Enforces exactly one hardware_type section.
+    - Allows dot-path updates (e.g., 'ssh_config.path').
+    - Easy to extend: add fields to models above.
     """
 
-    def __init__(self, file_name):
-        """
-        Initialize the ConfigurationFile object.
+    def __init__(self, path: str | Path):
+        self.path = Path(path)
+        self.model: Optional[Config] = None
 
-        Args:
-            file_name (str): Name of the TOML file in CONF_FOLDER.
-        """
-        self.file_path = os.path.join(CONF_FOLDER, file_name)
-        if not os.path.exists(self.file_path):
-            # Initialize the file with default structure if it doesn't exist
-            self.data = {
-                "ssh_config": {"path": "", "host": "", "home": ""},
-                "hardware": {"type": ""},
-                "vm": {
-                    "cpu_family": "",
-                    "ovmf_file": "",
-                    "vcpu_count": 0,
-                    "kernel_file": "",
-                    "initrd_file": "",
-                    "kernel_cmdline": "",
-                    "guest_policy": 0
-                },
-                "launch": {
-                    "hypervisor": "",
-                    "memory": 0,
-                    "network": {
-                        "type": "",
-                        "ip_address": "",
-                        "mac_address": ""
-                    }
-                }
-            }
-            self._write()
-        else:
-            self.data = self._read()
+    # ---- Lifecycle ----
+    def load(self) -> Config:
+        if not self.path.exists():
+            raise FileNotFoundError(f"Config file not found: {self.path}")
 
-    def _read(self):
-        """
-        Read and parse the TOML file.
+        text = self.path.read_text(encoding="utf-8")
+        data = toml_parse(text)  # TOML document -> tomlkit table
+        try:
+            self.model = Config.model_validate(dict(data))
+        except ValidationError as e:
+            raise ValueError(f"Invalid configuration:\n{e}") from e
+        return self.model
 
-        Returns:
-            dict: Parsed TOML data.
-        """
-        with open(self.file_path, 'r') as f:
-            return toml.load(f)
+    def save(self) -> None:
+        if self.model is None:
+            raise RuntimeError("No configuration loaded to save.")
+        # serialize via pydantic then dump with tomlkit
+        data = self.model.model_dump(exclude_none=True)
+        doc = toml_document()
+        for key, value in data.items():
+            doc.add(key, value)
+        self.path.write_text(toml_dumps(doc), encoding="utf-8")
 
-    def _write(self):
-        """
-        Write the current data to the TOML file.
-        """
-        with open(self.file_path, 'w') as f:
-            toml.dump(self.data, f)
+    def create(
+        self,
+        *,
+        ssh_config: SSHConfig,
+        attestation: Attestation,
+        data_protection_conf: str,
+        runtime: Runtime,
+        hardware_type: HardwareType,
+        hardware_opts: Dict[str, Any] | None = None,
+        overwrite: bool = False,
+    ) -> Config:
+        if self.path.exists() and not overwrite:
+            raise FileExistsError(
+                f"{self.path} already exists. Use overwrite=True to replace it."
+            )
 
-    # SSH Configuration Methods
-    def get_ssh_config(self):
-        """
-        Get the SSH configuration.
+        # Build the per-hw section dict with only one key populated
+        hw_sections: Dict[str, Any] = {k: None for k in HARDWARE_KEYS}
+        hardware_opts = hardware_opts or {}
+        hw_sections[hardware_type] = self._build_hw_section(hardware_type, hardware_opts)
 
-        Returns:
-            dict: The [ssh_config] section of the TOML file.
-        """
-        return self.data.get("ssh_config", {})
+        cfg = Config(
+            ssh_config=ssh_config,
+            attestation=attestation,
+            data_protection_conf=data_protection_conf,
+            runtime=runtime,
+            hardware_type=hardware_type,
+            **hw_sections,
+        )
+        self.model = cfg
+        self.save()
+        return cfg
 
-    def set_ssh_config(self, path, host, home):
+    def populate_empty(self) -> Config:
         """
-        Set the SSH configuration.
+        Populate the Config model with empty/default values for all properties.
+        """
+        empty_config = Config(
+            ssh_config=SSHConfig(path="", host="", remote_home=""),
+            attestation=Attestation(kbs_url="", kbs_client="", kbs_admin_key=""),
+            data_protection_conf="",
+            runtime=Runtime(vcpu=0, memory=0, hypervisor="", ip_address="", mac_address=""),
+            hardware_type=HARDWARE_KEYS[0],
+            nocc=NoCCConfig(),
+            snp=None,
+            es=None,
+            sev=None,
+            tdx=None,
+            sgx=None,
+        )
+        self.model = empty_config
+        return empty_config
 
-        Args:
-            path (str): Path to the SSH configuration file.
-            host (str): Host name.
-            home (str): Home directory.
+    # ---- Updates ----
+    def update(self, dotted_path: str, value: Any) -> Config:
         """
-        self.data["ssh_config"] = {"path": path, "host": host, "home": home}
-        self._write()
+        Update a field by dotted path (e.g., 'ssh_config.path', 'runtime.vcpu').
+        Re-validates the whole config and persists to disk.
+        """
+        if self.model is None:
+            self.load()
 
-    # Hardware Configuration Methods
-    def get_hardware_type(self):
-        """
-        Get the hardware type.
+        # Copy to a mutable dict
+        data = self.model.to_dict()
 
-        Returns:
-            str: The [hardware.type] value from the TOML file.
-        """
-        return self.data.get("hardware", {}).get("type", "")
+        # Walk the dotted path
+        parts = dotted_path.split(".")
+        target = data
+        for p in parts[:-1]:
+            if p not in target or not isinstance(target[p], dict):
+                raise KeyError(f"Path not found or not a section: {p}")
+            target = target[p]
 
-    def set_hardware_type(self, hardware_type):
-        """
-        Set the hardware type.
+        leaf = parts[-1]
+        if leaf not in target:
+            raise KeyError(f"Field not found: {dotted_path}")
+        target[leaf] = value
 
-        Args:
-            hardware_type (str): The hardware type to set.
-        """
-        self.data["hardware"]["type"] = hardware_type
-        self._write()
+        # Re-validate
+        try:
+            self.model = Config.parse_obj(data)
+        except ValidationError as e:
+            raise ValueError(f"Invalid update for {dotted_path}:\n{e}") from e
 
-    # VM Configuration Methods
-    def get_vm_config(self):
-        """
-        Get the VM configuration.
+        self.save()
+        return self.model
 
-        Returns:
-            dict: The [vm] section of the TOML file.
+    def set_hardware_type(self, hardware_type: HardwareType, **hardware_opts) -> Config:
         """
-        return self.data.get("vm", {})
+        Switch the hardware_type, clearing other sections and setting the chosen one.
+        """
+        if self.model is None:
+            self.load()
 
-    def set_vm_config(self, cpu_family, vcpu_count, ovmf_file, kernel_file, initrd_file, kernel_cmdline):
-        """
-        Set the VM configuration.
+        data = self.model.to_dict()
+        data["hardware_type"] = hardware_type
 
-        Args:
-            cpu_family (str): CPU family for the VM.
-            vcpu_count (int): Number of virtual CPUs.
-            ovmf_file (str): Path to the OVMF file.
-            kernel_file (str): Path to the kernel file.
-            initrd_file (str): Path to the initrd file.
-            kernel_cmdline (str): Kernel command line arguments.
-            guest_policy (int): Guest policy for the VM.
-        """
-        self.data["vm"] = {
-            "cpu_family": cpu_family,
-            "vcpu_count": vcpu_count,
-            "ovmf_file": ovmf_file,
-            "kernel_file": kernel_file,
-            "initrd_file": initrd_file,
-            "kernel_cmdline": kernel_cmdline,
-            "guest_policy": guest_policy,
-        }
-        self._write()
+        # Reset all sections, set only the chosen one
+        for key in HARDWARE_KEYS:
+            data[key] = None
+        data[hardware_type] = self._build_hw_section(hardware_type, hardware_opts)
 
-    def get_vm_cpu_family(self):
-        """
-        Get the VM CPU family.
+        try:
+            self.model = Config.parse_obj(data)
+        except ValidationError as e:
+            raise ValueError(f"Invalid hardware switch to '{hardware_type}':\n{e}") from e
 
-        Returns:
-            str: The [vm].cpu_family value.
-        """
-        return self.data.get("vm", {}).get("cpu_family", "")
+        self.save()
+        return self.model
 
-    def get_vm_ovmf_file(self):
+    # ---- Helpers ----
+    @staticmethod
+    def _build_hw_section(hw: HardwareType, opts: Dict[str, Any]) -> Dict[str, Any]:
         """
-        Get the VM OVMF file path.
-
-        Returns:
-            str: The [vm].ovmf_file value.
+        Convert kwargs to the right model (so you get validation errors if wrong).
         """
-        return self.data.get("vm", {}).get("ovmf_file", "")
-
-    def get_vm_vcpu_count(self):
-        """
-        Get the VM vCPU count.
-
-        Returns:
-            int: The [vm].vcpu_count value.
-        """
-        return self.data.get("vm", {}).get("vcpu_count", 0)
-
-    def get_vm_kernel_file(self):
-        """
-        Get the VM kernel file path.
-
-        Returns:
-            str: The [vm].kernel_file value.
-        """
-        return self.data.get("vm", {}).get("kernel_file", "")
-
-    def get_vm_initrd_file(self):
-        """
-        Get the VM initrd file path.
-
-        Returns:
-            str: The [vm].initrd_file value.
-        """
-        return self.data.get("vm", {}).get("initrd_file", "")
-
-    def get_vm_kernel_cmdline(self):
-        """
-        Get the VM kernel command line arguments.
-
-        Returns:
-            str: The [vm].kernel_cmdline value.
-        """
-        return self.data.get("vm", {}).get("kernel_cmdline", "")
-
-    def get_vm_guest_policy(self):
-        """
-        Get the VM guest policy.
-
-        Returns:
-            int: The [vm].guest_policy value.
-        """
-        return self.data.get("vm", {}).get("guest_policy", 0)
-
-    def get_launch_config(self):
-        """
-        Get the launch configuration.
-
-        Returns:
-            dict: The [launch] section of the TOML file.
-        """
-        return self.data.get("launch", {})
-    def set_launch_config(self, hypervisor, memory, network_type, ip_address, mac_address):
-        """
-        Set the launch configuration.
-        Args:
-            hypervisor (str): Hypervisor type.
-            memory (int): Memory size in MB.
-            network_type (str): Network type.
-            ip_address (str): IP address for the VM.
-            mac_address (str): MAC address for the VM.
-        """
-        self.data["launch"] = {
-            "hypervisor": hypervisor,
-            "memory": memory,
-            "network": {
-                "type": network_type,
-                "ip_address": ip_address,
-                "mac_address": mac_address
-            }
-        }
-        self._write()
-        
-    def get_launch_hypervisor(self):
-        """
-        Get the launch hypervisor type.
-        Returns:
-            str: The [launch].hypervisor value.
-        """
-        return self.data.get("launch", {}).get("hypervisor", "")
-
-    def get_launch_memory(self):
-        """
-        Get the launch memory size.
-        Returns:
-            int: The [launch].memory value.
-        """
-        return self.data.get("launch", {}).get("memory", 0)
-
-    def get_launch_network_type(self):
-        """
-        Get the launch network type.
-        Returns:
-            str: The [launch.network].type value.
-        """
-        return self.data.get("launch", {}).get("network", {}).get("type", "")
-
-    def get_launch_network_ip_address(self):
-        """
-        Get the launch network IP address.
-        Returns:
-            str: The [launch.network].ip_address value.
-        """
-        return self.data.get("launch", {}).get("network", {}).get("ip_address", "")
-
-    def get_launch_network_mac_address(self):
-        """
-        Get the launch network MAC address.
-        Returns:
-            str: The [launch.network].mac_address value.
-        """
-        return self.data.get("launch", {}).get("network", {}).get("mac_address", "")
-
-    # Utility Method
-    def print_file(self):
-        """
-        Print the contents of the TOML file.
-
-        Returns:
-            None
-        """
-        print(toml.dumps(self.data))
+        # Build the mapping from the single HARDWARE_KEYS source to the corresponding classes
+        model_classes = (NoCCConfig, SNPConfig, ESConfig, SEVConfig, TDXConfig, SGXConfig)
+        model_map = dict(zip(HARDWARE_KEYS, model_classes))
+        model_cls = model_map[hw]
+        # Allow empty for types that currently have no fields
+        obj = model_cls(**opts) if opts else model_cls()
+        return obj.dict(exclude_none=True)

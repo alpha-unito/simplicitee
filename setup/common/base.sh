@@ -14,6 +14,7 @@ while [ -h "$_common_source" ]; do
 done
 COMMON_DIR=$(cd -P -- "$(dirname -- "$_common_source")" && pwd)
 REPO_ROOT=$(cd -- "$COMMON_DIR/.." && pwd)
+SYSTEM_TARGET_DIR="/etc/simplicitee"
 
 # Load logger and vars
 source "$REPO_ROOT/common/logger.sh"

@@ -1,6 +1,5 @@
 from simplicitee.utils.ssh import resolve_host_config, execute_remote_command
-# from simplicitee.utils.configuration_file import ConfigurationFile
-from simplicitee.utils.cf import *
+from simplicitee.utils.configuration_file import *
 from simplicitee import CONF_FOLDER, CONF_FILE_NAME, CPS_STEE_FOLDER, CSP_CONFIGURATION_FILE_NAME
 import os
 import toml

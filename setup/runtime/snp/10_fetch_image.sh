@@ -183,3 +183,8 @@ if [[ "${ROOT_FSTYPE:-}" == "ext4" || -z "${ROOT_FSTYPE:-}" ]]; then
 else
   log_warn "Filesystem grow still needed inside guest for $ROOT_FSTYPE (e.g., xfs_growfs or btrfs resize)."
 fi
+
+# Move the image to system target dir
+log_info "Moving image to $SYSTEM_TARGET_DIR/runtime/nocc/base_image.qcow2"
+sudo mkdir -p "$SYSTEM_TARGET_DIR/runtime/nocc"
+sudo mv $OUT "$SYSTEM_TARGET_DIR/runtime/nocc/base_image.qcow2"

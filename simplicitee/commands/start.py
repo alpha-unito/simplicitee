@@ -4,7 +4,7 @@ import subprocess
 import socket
 import re
 import asyncio
-from simplicitee.utils.configuration_file import ConfigurationFile
+# from simplicitee.utils.configuration_file import ConfigurationFile
 from simplicitee.utils.ssh import connect_with_jump_chain, resolve_host_config, execute_remote_command
 from simplicitee import CONF_FOLDER, IMAGE_FOLDER, PROJECT_ROOT, CPS_STEE_FOLDER
 from simplicitee.commands.stop import execute_on_vm
