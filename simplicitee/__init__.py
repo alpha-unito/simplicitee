@@ -1,6 +1,8 @@
 import os
 
 PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
+PROJECT_UTILS = os.path.join(PROJECT_ROOT, "utils")
+PROJECT_CLOUD_INIT_TEMPLATE = os.path.join(PROJECT_UTILS, "cloud_init_template")
 
 # Define the local configuration folder path and the image folder name
 SIMPLICITEE_FOLDER = os.path.expanduser("~/.simplicitee")

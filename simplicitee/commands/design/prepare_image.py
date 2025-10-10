@@ -1,10 +1,14 @@
 import subprocess
 import tempfile
 import os
-import shutil
 import threading
 import time
-from simplicitee import SIMPLICITEE_STEPS_FOLDER, IMAGE_FOLDER
+import logging
+from shutil import copy2
+
+from simplicitee import *
+from simplicitee.utils import get_logger
+log = get_logger('simplicitee', level=logging.INFO)
 
 def create_seed_iso(user_data, meta_data, iso_path):
     """
@@ -19,8 +23,8 @@ def create_seed_iso(user_data, meta_data, iso_path):
         user_path = os.path.join(tempdir, "user-data")
         meta_path = os.path.join(tempdir, "meta-data")
 
-        shutil.copy(user_data, user_path)
-        shutil.copy(meta_data, meta_path)
+        copy2(user_data, user_path)
+        copy2(meta_data, meta_path)
         mkisofs_cmd = "genisoimage" if os.name == 'posix' else "mkisofs"
         subprocess.run([
             mkisofs_cmd,
@@ -41,11 +45,11 @@ def tail_cloud_init(log_path):
             line = f.readline()
             if line:
                 if "cloud-init" in line:
-                    print("[cloud-init]", line.strip())
+                    log.info(f"[cloud-init] {line.strip()}")
             else:
                 time.sleep(0.5)
 
-def run_vm_and_wait(qcow2_image, seed_iso, ncpu="", memory="4096"):
+def run_vm_and_wait(qcow2_image, seed_iso, ncpu, memory):
     """
     Launch a VM with the given qcow2 image and seed ISO, and wait for it to complete.
 
@@ -62,68 +66,121 @@ def run_vm_and_wait(qcow2_image, seed_iso, ncpu="", memory="4096"):
 
     cmd = [
         "qemu-system-x86_64",
-        "-m", memory,
-        "-smp", ncpu,
+        "-enable-kvm",
+        "-m", str(memory),
+        "-smp", str(ncpu),
         "-hda", qcow2_image,
         "-cdrom", seed_iso,
-        "-net", "nic",
-        "-net", "user",
+        "-netdev", "user,id=net0,hostfwd=tcp::2222-:22",
+        "-device", "virtio-net-pci,netdev=net0",
         "-nographic",
     ]
 
-    print(f"Launching VM... Logs will be saved to {log_path}")
+    log.info(f"Launching VM... Logs will be saved to {log_path}")
 
     # Start tailing cloud-init lines in a background thread
     tail_thread = threading.Thread(target=tail_cloud_init, args=(log_path,), daemon=True)
     tail_thread.start()
 
-    with open(log_path, "wb") as log:
+    with open(log_path, "wb") as out_f:
         process = subprocess.Popen(
             cmd,
-            stdout=log,
+            stdout=out_f,
             stderr=subprocess.STDOUT,
             stdin=subprocess.DEVNULL,
         )
 
         try:
             process.wait()
-            print("VM shutdown detected. Cloud-init complete!")
+            log.info("VM shutdown detected. Cloud-init complete!")
         except KeyboardInterrupt:
-            print("Interrupted. Shutting down VM.")
+            log.info("Interrupted. Shutting down VM.")
             process.terminate()
             process.wait()
 
     return log_path
 
-def prepare_image(step_name, ncpu="", memory="4096"):
+def prepare_image(step_name, ncpu, memory, hostname, username, ssh_key, password=None):
     """
     Prepare a cloud-init image and launch a VM.
 
     Args:
-        step_name (str): The step name used to identify the configuration folder in CONF_FOLDER.
+        step_name (str): The step name used to identify the configuration folder in SIMPLICITEE_STEPS_FOLDER.
     """
-    # Define paths based on the step_name
-    image = f"{CONF_FOLDER}{step_name}/{IMAGE_FOLDER}base_image.qcow2"
-    user_data = f"{CONF_FOLDER}{step_name}/{IMAGE_FOLDER}user-data"
-    meta_data = f"{CONF_FOLDER}{step_name}/{IMAGE_FOLDER}meta-data"
+    # Check if the step folder exists
+    step_folder_path = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name)
+    if not os.path.exists(step_folder_path):
+        log.error(f"Step folder does not exist: {step_folder_path}")
+        return
+    # copy cloud-init template files to the step folder
+    log.info(f"Copying cloud-init template files to {step_folder_path}")
+    project_user_data = os.path.join(PROJECT_CLOUD_INIT_TEMPLATE, "user-data")
+    copy2(project_user_data, step_folder_path)
+    project_meta_data = os.path.join(PROJECT_CLOUD_INIT_TEMPLATE, "meta-data")
+    copy2(project_meta_data, step_folder_path)
 
-    # Check if image, user_data and meta_data files exist
+    # use path.join to avoid issues with missing slashes
+    image = os.path.join(step_folder_path, SIMPLICITEE_IMAGE_NAME)
+    user_data = os.path.join(step_folder_path, "user-data")
+    meta_data = os.path.join(step_folder_path, "meta-data")
+
+    # Check if image exists
     if not os.path.exists(image):
-        print(f"Error: image file not found at {image}")
+        log.error(f"Image file not found at {image}")
         return
-    if not os.path.exists(user_data):
-        print(f"Error: user-data file not found at {user_data}")
+
+    # Check if ncpu and memory are valid parameters to pass to qemu
+    try:
+        ncpu_int = int(ncpu)
+        memory_int = int(memory)
+        if ncpu_int <= 0 or memory_int <= 0:
+            raise ValueError
+    except ValueError:
+        log.error("Invalid ncpu or memory value. They must be positive integers.")
         return
-    if not os.path.exists(meta_data):
-        print(f"Error: meta-data file not found at {meta_data}")
+
+    # Support multiple ssh_key values (tuple/list) or a single string
+    ssh_key_paths = ssh_key if isinstance(ssh_key, (list, tuple)) else [ssh_key]
+    ssh_keys = []
+    for key_path in ssh_key_paths:
+        expanded = os.path.expanduser(key_path)
+        if not os.path.exists(expanded):
+            log.error(f"SSH key file not found at {expanded}")
+            return
+        with open(expanded, "r") as f:
+            key_val = f.read().strip()
+            if key_val:
+                ssh_keys.append(key_val)
+
+    if not ssh_keys:
+        log.error("No valid SSH key content found in provided ssh_key path(s)")
         return
+    # Join multiple keys so they align with the template's list entry
+    ssh_key_value = "\n      - ".join(ssh_keys)
+
+    # Update user-data with provided parameters
+    with open(user_data, "r") as f:
+        user_data_content = f.read()
+    # Check if password is defined
+    log.info(f"Preparing user-data with hostname={hostname}, username={username}, ssh_key(s) provided, password={'set' if password else 'not set'}")
+    if password:
+        user_data_content = user_data_content.replace("__BOOL_PASSWORD__", "false")
+        user_data_content = user_data_content.replace("__PASSWORD__", password)
+    else:
+        user_data_content = user_data_content.replace("__BOOL_PASSWORD__", "true")
+        user_data_content = user_data_content.replace("__PASSWORD__", "\"\"")
+    user_data_content = user_data_content.replace("__HOSTNAME__", hostname)
+    user_data_content = user_data_content.replace("__USERNAME__", username)
+    user_data_content = user_data_content.replace("__SSH_KEY__", ssh_key_value)
+    with open(user_data, "w") as f:
+        f.write(user_data_content)
 
     # Create a temporary seed ISO
-    print("Creating seed ISO...")
+    log.info("Creating seed ISO...")
     seed_iso_path = tempfile.mktemp(suffix=".iso")
     create_seed_iso(user_data, meta_data, seed_iso_path)
 
     # Run the VM and wait for it to complete
-    print("Running VM with cloud-init...")
-    log_path = run_vm_and_wait(image, seed_iso_path, ncpu=ncpu, memory=memory)
-    print(f"VM logs saved to: {log_path}")
+    log.info("Running VM with cloud-init...")
+    log_path = run_vm_and_wait(image, seed_iso_path, ncpu, memory)
+    log.info(f"VM logs saved to: {log_path}")

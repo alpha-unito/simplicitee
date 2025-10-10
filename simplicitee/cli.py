@@ -60,13 +60,18 @@ def fetch_base_image(step_name):
 
 @stee.command()
 @click.option('--step_name', required=True, help="Step name.")
-@click.option('--ncpu', default="", help="Number of CPUs to allocate for the VM.")
-@click.option('--memory', default="4096", help="Amount of memory to allocate for the VM in MB.")
-def prepare_image(step_name, ncpu="", memory="4096"):
+@click.option('--ncpu', required=True, type=int, help="Number of CPUs to allocate for the VM.")
+@click.option('--memory', required=True, type=int, help="Amount of memory to allocate for the VM in bytes.")
+@click.option('--hostname', required=True, help="Hostname to set in the VM.")
+@click.option('--username', required=True, help="Username to set in the VM.")
+@click.option('--ssh_key', required=True, multiple=True, type=click.Path(exists=True), help="Public SSH key path(s) to access the VM. Can be provided multiple times.")
+@click.option('--password', default=None, help="Password for the VM.")
+def prepare_image(step_name, ncpu, memory, hostname, username, ssh_key, password=None):
     """
     Prepare a cloud-init image.
     """
-    prepare_image_command(step_name, ncpu=ncpu, memory=memory)
+    # `ssh_key` will be a tuple when multiple=True; pass through to the command handler
+    prepare_image_command(step_name, ncpu=ncpu, memory=memory, hostname=hostname, username=username, ssh_key=ssh_key, password=password)
 
 @stee.command()
 @click.option('--ssh_config_path', required=True, type=click.Path(exists=True), help="Path to the SSH config file.")

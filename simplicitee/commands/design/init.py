@@ -6,7 +6,7 @@ import logging
 from simplicitee import *
 from simplicitee.utils.configuration_file import *
 from simplicitee.utils import get_logger
-log = get_logger('simplicitee', level=logging.DEBUG)
+log = get_logger('simplicitee', level=logging.INFO)
 
 def init(ssh_config_path, host_name, home_folder, hardware_type, prefix_step_name=""):
     """
@@ -54,18 +54,18 @@ def init(ssh_config_path, host_name, home_folder, hardware_type, prefix_step_nam
         cfg = mgr.update("attestation.kbs_admin_key", SIMPLICITEE_AUTH_PRIVATE_KEY)
         cfg = mgr.set_hardware_type(hardware_type)
 
-        # based on hardware_type copy the right image
+        # based on hardware_type copy the right image in the step folder
         if hardware_type == "nocc":
-            log.info(f"Copying NOCC image to {step_folder_path}")
-            path_image = os.path.join(SIMPLICITEE_NOCC_FOLDER, SIMPLICITEE_IMAGE_NAME)
-            copy2(path_image, step_folder_path)
+            # log.info(f"Copying NOCC image to {step_folder_path}")
+            # path_image = os.path.join(SIMPLICITEE_NOCC_FOLDER, SIMPLICITEE_IMAGE_NAME)
+            # copy2(path_image, step_folder_path)
             log.info(f"Copying OVMF files to {step_folder_path}")
             path_ovmf_code = os.path.join(SIMPLICITEE_NOCC_FOLDER, SIMPLICITEE_OVMF_NAME)
             copy2(path_ovmf_code, step_folder_path)            
         elif hardware_type == "snp":
-            log.info(f"Copying SNP image to {step_folder_path}")
-            path_image = os.path.join(SIMPLICITEE_SNP_FOLDER, SIMPLICITEE_IMAGE_NAME)
-            copy2(path_image, step_folder_path)
+            # log.info(f"Copying SNP image to {step_folder_path}")
+            # path_image = os.path.join(SIMPLICITEE_SNP_FOLDER, SIMPLICITEE_IMAGE_NAME)
+            # copy2(path_image, step_folder_path)
             log.info(f"Copying OVMF files to {step_folder_path}")
             path_ovmf_code = os.path.join(SIMPLICITEE_SNP_FOLDER, SIMPLICITEE_OVMF_NAME)
             copy2(path_ovmf_code, step_folder_path)
