@@ -3,13 +3,14 @@
 # Variables
 IMAGE_URL?=https://cloud-images.ubuntu.com/plucky/current/plucky-server-cloudimg-amd64.img
 IMAGE_GB_SIZE?=30
-# sev | es | snp | tdx
-TARGET_TEE?=snp
+# nocc | sev | es | snp | tdx
+# TARGET_TEE?=snp
+# HOST_IP?=127.0.0.1
 
 # Global
 init: .init.stamp
 .init.stamp:
-	./setup.sh init
+	./setup.sh init "$(HOST_IP)"
 	@touch $@
 
 uninstall:
@@ -39,15 +40,14 @@ image_fetch: init
 image_grow: init
 	SIZE_GB="$(IMAGE_GB_SIZE)" ./image/image.sh grow
 
-# TARGET_TEE can be empty | sev | es | snp | tdx
+# TARGET_TEE can be empty | nocc | sev | es | snp | tdx
 image_clean: init
-# 	TARGET_TEE="$(TARGET_TEE)" ./image/image.sh clean
-	./image/image.sh clean
+	TARGET_TEE="$(TARGET_TEE)" ./image/image.sh clean
 
-# TARGET_TEE can be sev | es | snp | tdx
+# TARGET_TEE can be nocc | sev | es | snp | tdx
 image_bake: init
 	TARGET_TEE="$(TARGET_TEE)" ./image/image.sh bake
 
-# TARGET_TEE can be sev | es | snp | tdx
+# TARGET_TEE can be nocc | sev | es | snp | tdx
 image_build_boot: init
 	TARGET_TEE="$(TARGET_TEE)" ./image/image.sh build_boot

@@ -6,15 +6,15 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../../common/base.sh"
 
 OUT=${SIMPLICITEE_SNP_DIR}/${SIMPLICITEE_IMAGE_NAME}
 NBD_DEV="${NBD_DEV:-/dev/nbd1}"
-# Template configuration files for attestation-agent and confidential-data-hub
-AA_CONFIG="${AA_CONFIG:-${SIMPLICITEE_ATTESTATION_DIR}/aa_template.toml}"
-CDH_CONFIG="${CDH_CONFIG:-${SIMPLICITEE_ATTESTATION_DIR}/cdh_template.toml}"
+# # Template configuration files for attestation-agent and confidential-data-hub
+# AA_CONFIG="${AA_CONFIG:-${SIMPLICITEE_ATTESTATION_DIR}/aa_template.toml}"
+# CDH_CONFIG="${CDH_CONFIG:-${SIMPLICITEE_ATTESTATION_DIR}/cdh_template.toml}"
 
-# The following are used to substitute variables in the config files
-AS_IP="${AS_IP:-130.192.212.209}"
-AS_PORT="${AS_PORT:-50004}"
-KBS_IP="${KBS_IP:-130.192.212.209}"
-KBS_PORT="${KBS_PORT:-8080}"
+# # The following are used to substitute variables in the config files
+# AS_IP="${AS_IP:-130.192.212.209}"
+# AS_PORT="${AS_PORT:-50004}"
+# KBS_IP="${KBS_IP:-130.192.212.209}"
+# KBS_PORT="${KBS_PORT:-8080}"
 
 # runtime state (initialized so `clean` is safe if `bake` exits early)
 TMP_BOOT_BUILD_DIR=""
@@ -41,16 +41,6 @@ bake() {
   fi
   log_info "Copying nocc image to $OUT"
   cp -f "${SIMPLICITEE_NOCC_DIR}/${SIMPLICITEE_IMAGE_NAME}" "$OUT"
-
-  # clean nbd and attach the image
-  sudo modprobe nbd max_part=32
-  log_info "Cleaning up any connected NBD devices"
-  for nbd in /dev/nbd*; do
-    [ -b "$nbd" ] && sudo qemu-nbd -d "$nbd" >/dev/null 2>&1 || true
-  done
-  log_info "Attaching image $OUT to $NBD_DEV"
-  sudo qemu-nbd -c "$NBD_DEV" "$OUT"
-  sleep 2
 
   # clean nbd and attach the image
   sudo modprobe nbd max_part=32
@@ -119,13 +109,17 @@ bake() {
   TARGET_KERNEL="$(sudo chroot "$MNT" bash -c 'ls /lib/modules | sort -V | tail -1')"
   log_info "Target kernel inside chroot: $TARGET_KERNEL"
 
+  # Copying aa and cdh config files in the VM
+  log_info "Copying attestation config files to guest"
   sudo mkdir -p "$MNT/opt/guest-conf"
-  # substitute variables in config files
-  sed -e "s|AS_IP|$AS_IP|g" -e "s|AS_PORT|$AS_PORT|g" \
-      -e "s|KBS_IP|$KBS_IP|g" -e "s|KBS_PORT|$KBS_PORT|g" \
-      "$AA_CONFIG" | sudo tee "$MNT/opt/guest-conf/aa.toml" >/dev/null
-  sed -e "s|KBS_IP|$KBS_IP|g" -e "s|KBS_PORT|$KBS_PORT|g" \
-      "$CDH_CONFIG" | sudo tee "$MNT/opt/guest-conf/cdh.toml" >/dev/null
+  sudo cp "$SIMPLICITEE_AA_FILE" "$MNT/opt/guest-conf/aa.toml"
+  sudo cp "$SIMPLICITEE_CDH_FILE" "$MNT/opt/guest-conf/cdh.toml"
+
+  # sed -e "s|AS_IP|$AS_IP|g" -e "s|AS_PORT|$AS_PORT|g" \
+  #     -e "s|KBS_IP|$KBS_IP|g" -e "s|KBS_PORT|$KBS_PORT|g" \
+  #     "$AA_CONFIG" | sudo tee "$MNT/opt/guest-conf/aa.toml" >/dev/null
+  # sed -e "s|KBS_IP|$KBS_IP|g" -e "s|KBS_PORT|$KBS_PORT|g" \
+  #     "$CDH_CONFIG" | sudo tee "$MNT/opt/guest-conf/cdh.toml" >/dev/null
 
   # Chroot and bake the guest components (kernel, attestation-agent, confidential-data-hub)
   sudo chroot "$MNT" /bin/bash -eux <<'CHROOT'
@@ -229,6 +223,12 @@ build_boot() {
 }
 
 clean() {
+  # Remove previous built components
+  log_info "Cleaning up previous built components in %s" "$SIMPLICITEE_SNP_DIR"
+  sudo rm -rf "$SIMPLICITEE_SNP_DIR"/* >/dev/null 2>&1 || true
+}
+
+cleanup() {
   need_root
   # Unmount bind mounts and root
   if [[ -n "${BIND_RESOLVE_MNT:-}" && -n "${MNT:-}" ]]; then
@@ -252,10 +252,8 @@ clean() {
   if [[ -n "${TMP_BOOT_BUILD_DIR:-}" ]]; then
     sudo rm -rf "$TMP_BOOT_BUILD_DIR" >/dev/null 2>&1 || true
   fi
-  # Remove previous built components
-  sudo rm -rf "$SIMPLICITEE_SNP_DIR"/* >/dev/null 2>&1 || true
 }
-trap clean EXIT
+trap cleanup EXIT
 
 # Main script
 case "${1:-}" in

@@ -14,9 +14,12 @@ while [ -h "$_common_source" ]; do
 done
 COMMON_DIR=$(cd -P -- "$(dirname -- "$_common_source")" && pwd)
 REPO_ROOT=$(cd -- "$COMMON_DIR/.." && pwd)
-CONFIG_DIR="$REPO_ROOT/config"
-IMAGE_DIR="$REPO_ROOT/image"
-TEE_DIR="$IMAGE_DIR/tee"
+BASE_CONFIG_DIR="$REPO_ROOT/config"
+BASE_AA_TEMPLATE="$BASE_CONFIG_DIR/aa_template.toml"
+BASE_CDH_TEMPLATE="$BASE_CONFIG_DIR/cdh_template.toml"
+BASE_KBS_CONFIG_FILE="$BASE_CONFIG_DIR/kbs_config.toml"
+BASE_IMAGE_DIR="$REPO_ROOT/image"
+BASE_TEE_DIR="$BASE_IMAGE_DIR/tee"
 
 # Load logger and vars
 source "$REPO_ROOT/common/logger.sh"

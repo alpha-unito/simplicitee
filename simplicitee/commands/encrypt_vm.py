@@ -3,7 +3,7 @@ import subprocess
 import sys
 import tempfile
 import json
-from simplicitee import CONF_FOLDER, IMAGE_FOLDER
+from simplicitee import SIMPLICITEE_STEPS_FOLDER, IMAGE_FOLDER
 
 def run_command(command, input_data=None):
     """Run a shell command and handle errors."""
@@ -75,8 +75,8 @@ def copy_filesystem(src_folder, dst_folder):
 
 def encrypt_vm(step_name, luks_password):
     """Encrypt a QCOW2 image using LUKS."""
-    input_image = f"{CONF_FOLDER}{step_name}/{IMAGE_FOLDER}base_image.qcow2"
-    output_image = f"{CONF_FOLDER}{step_name}/{IMAGE_FOLDER}encrypted.qcow2"
+    input_image = f"{SIMPLICITEE_STEPS_FOLDER}{step_name}/{IMAGE_FOLDER}base_image.qcow2"
+    output_image = f"{SIMPLICITEE_STEPS_FOLDER}{step_name}/{IMAGE_FOLDER}encrypted.qcow2"
 
     src_folder = tempfile.mkdtemp()
     dst_folder = tempfile.mkdtemp()

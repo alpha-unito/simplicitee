@@ -5,7 +5,7 @@ import shlex
 import traceback
 import sys
 
-from simplicitee import CONF_FOLDER
+from simplicitee import SIMPLICITEE_STEPS_FOLDER
 # from simplicitee.utils.configuration_file import ConfigurationFile
 # from streamflow.log_handler import logger
 
@@ -13,7 +13,7 @@ MAX_ATTEMPTS = 1000
 
 
 def create_process(step_name, command, test, stdin):
-    conf_file_path = os.path.join(CONF_FOLDER, step_name, "conf.toml")
+    conf_file_path = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name, "conf.toml")
     config = ConfigurationFile(conf_file_path)
     ssh_config = config.get_ssh_config()
     network_config = config.data.get("launch", {}).get("network", {})

@@ -1,11 +1,11 @@
 import os
 # from simplicitee.utils.configuration_file import ConfigurationFile
 from simplicitee.utils.ssh import connect_with_jump_chain
-from simplicitee import CONF_FOLDER, IMAGE_FOLDER
+from simplicitee import SIMPLICITEE_STEPS_FOLDER, IMAGE_FOLDER
 
 def move_vm(step_name, non_confidential=False):
     # Define paths to the required files
-    step_folder = os.path.join(CONF_FOLDER, step_name)
+    step_folder = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name)
     image_folder = os.path.join(step_folder, IMAGE_FOLDER)
     conf_file_path = os.path.join(step_folder, "conf.toml")
 

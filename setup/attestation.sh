@@ -83,8 +83,7 @@ build(){
   docker compose pull
 
   # Building kbs-client
-  log_info "Installing useful packages for building kbs-client"
-  sudo apt-get install -y build-essential pkg-config libtss2-dev
+  log_warn "If you have not done so, install useful packages for building kbs-client: build-essential pkg-config libtss2-dev"
   need cargo
   log_info "Building kbs-client in %s" "$KBS_CLIENT"
   cargo build -p kbs-client --release
@@ -105,7 +104,7 @@ case "${1:-}" in
     echo "  start - Start trustee components (KBS, AS and RVPS)"
     echo "  stop - Stop trustee components (KBS, AS and RVPS)"
     echo "  status - Show status of trustee components (KBS, AS and RVPS)"
-    echo "  clean - Stop and remove trustee components and clean up build and target directories"
+    echo "  clean - Stop and remove trustee components (KBS, AS and RVPS)"
     echo "  build - Build trustee components (KBS, AS and RVPS)"
     exit 1
     ;;

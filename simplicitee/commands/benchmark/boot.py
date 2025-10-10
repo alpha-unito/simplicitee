@@ -6,7 +6,7 @@ import asyncio
 from time import sleep
 from simplicitee.commands.stop import execute_on_vm, teardown_vm
 from simplicitee.commands.start import create_vm_configuration_file, start_ssh_tunnel, stop_ssh_tunnel, launch_remote_vm, attest_vm
-from simplicitee import CONF_FOLDER
+from simplicitee import SIMPLICITEE_STEPS_FOLDER
 # from simplicitee.utils.configuration_file import ConfigurationFile
 
 def deploy_vm(step_name, password):
@@ -14,7 +14,7 @@ def deploy_vm(step_name, password):
     Deploy VM files to a remote machine.
 
     Args:
-        step_name (str): The step name used to identify the configuration folder in CONF_FOLDER.
+        step_name (str): The step name used to identify the configuration folder in SIMPLICITEE_STEPS_FOLDER.
         password (str): Password for authentication or encryption.
     """
     vm_config_file_path = create_vm_configuration_file(step_name)
@@ -69,7 +69,7 @@ def benchmark_vm(step_name, password, iterations=10):
     Benchmark VM deployment by running deploy_vm multiple times and collecting timing data.
 
     Args:
-        step_name (str): The step name used to identify the configuration folder in CONF_FOLDER.
+        step_name (str): The step name used to identify the configuration folder in SIMPLICITEE_STEPS_FOLDER.
         password (str): Password for authentication or encryption.
         iterations (int): Number of times to run the deployment.
     """
@@ -85,7 +85,7 @@ def benchmark_vm(step_name, password, iterations=10):
         sleep(10)
 
     # Write results to CSV
-    # csv_path = os.path.join(CONF_FOLDER, step_name, "cvm_boot.csv")
+    # csv_path = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name, "cvm_boot.csv")
     # with open(csv_path, "w", newline="") as csvfile:
     #     writer = csv.DictWriter(csvfile, fieldnames=["total_time", "attestation_time", "unlock_time"])
     #     writer.writeheader()
@@ -99,10 +99,10 @@ async def deploy_non_confidential_vm_test(step_name):
     Launch a VM on the remote host based on the configuration file.
 
     Args:
-        step_name (str): The step name used to identify the configuration folder in CONF_FOLDER.
+        step_name (str): The step name used to identify the configuration folder in SIMPLICITEE_STEPS_FOLDER.
     """
     # Define the path to the configuration file
-    conf_file_path = os.path.join(CONF_FOLDER, step_name, "conf.toml")
+    conf_file_path = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name, "conf.toml")
 
     # Load the configuration file
     config = ConfigurationFile(conf_file_path)
@@ -162,10 +162,10 @@ async def deploy_non_confidential_vm_test(step_name):
 #     Launch a VM on the remote host based on the configuration file.
 
 #     Args:
-#         step_name (str): The step name used to identify the configuration folder in CONF_FOLDER.
+#         step_name (str): The step name used to identify the configuration folder in SIMPLICITEE_STEPS_FOLDER.
 #     """
 #     # Define the path to the configuration file
-#     conf_file_path = os.path.join(CONF_FOLDER, step_name, "conf.toml")
+#     conf_file_path = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name, "conf.toml")
 
 #     # Load the configuration file
 #     config = ConfigurationFile(conf_file_path)
@@ -232,7 +232,7 @@ def benchmark_non_confidential_vm(step_name, iterations=10):
     Benchmark VM deployment by running deploy_non_confidential_vm_test multiple times and collecting timing data.
 
     Args:
-        step_name (str): The step name used to identify the configuration folder in CONF_FOLDER.
+        step_name (str): The step name used to identify the configuration folder in SIMPLICITEE_STEPS_FOLDER.
         iterations (int): Number of times to run the deployment.
     """
     results = []
@@ -245,7 +245,7 @@ def benchmark_non_confidential_vm(step_name, iterations=10):
         sleep(10)
 
     # Write results to CSV
-    # csv_path = os.path.join(CONF_FOLDER, step_name, "vm_boot.csv")
+    # csv_path = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name, "vm_boot.csv")
     # with open(csv_path, "w", newline="") as csvfile:
     #     writer = csv.DictWriter(csvfile, fieldnames=["total_time"])
     #     writer.writeheader()

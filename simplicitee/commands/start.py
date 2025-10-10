@@ -6,7 +6,7 @@ import re
 import asyncio
 # from simplicitee.utils.configuration_file import ConfigurationFile
 from simplicitee.utils.ssh import connect_with_jump_chain, resolve_host_config, execute_remote_command
-from simplicitee import CONF_FOLDER, IMAGE_FOLDER, PROJECT_ROOT, CPS_STEE_FOLDER
+from simplicitee import SIMPLICITEE_STEPS_FOLDER, IMAGE_FOLDER, PROJECT_ROOT, CPS_STEE_FOLDER
 from simplicitee.commands.stop import execute_on_vm
 
 def create_vm_configuration_file(step_name):
@@ -15,10 +15,10 @@ def create_vm_configuration_file(step_name):
     from the step's configuration file.
 
     Args:
-        step_name (str): The step name used to identify the configuration folder in CONF_FOLDER.
+        step_name (str): The step name used to identify the configuration folder in SIMPLICITEE_STEPS_FOLDER.
     """
     # Define paths
-    step_folder = os.path.join(CONF_FOLDER, step_name)
+    step_folder = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name)
     image_folder = os.path.join(step_folder, IMAGE_FOLDER)
     conf_file_path = os.path.join(step_folder, "conf.toml")
     template_path = os.path.join(PROJECT_ROOT, "utils", "conf_examples", "vm-config-template.toml")
@@ -54,14 +54,14 @@ def start_ssh_tunnel(step_name, remote_port=80):
     Start an SSH tunnel in the background to a remote machine.
 
     Args:
-        step_name (str): The step name used to identify the configuration folder in CONF_FOLDER.
+        step_name (str): The step name used to identify the configuration folder in SIMPLICITEE_STEPS_FOLDER.
         remote_port (int): The port on the remote machine to forward (default is 80).
     
     Returns:
         tuple: A tuple containing the local port and the subprocess.Popen object for the SSH tunnel.
     """
     # Define paths
-    conf_file_path = os.path.join(CONF_FOLDER, step_name, "conf.toml")
+    conf_file_path = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name, "conf.toml")
 
     # Load the configuration file
     config = ConfigurationFile(conf_file_path)
@@ -134,10 +134,10 @@ def launch_remote_vm(step_name):
     Launch a VM on the remote host based on the configuration file.
 
     Args:
-        step_name (str): The step name used to identify the configuration folder in CONF_FOLDER.
+        step_name (str): The step name used to identify the configuration folder in SIMPLICITEE_STEPS_FOLDER.
     """
     # Define the path to the configuration file
-    conf_file_path = os.path.join(CONF_FOLDER, step_name, "conf.toml")
+    conf_file_path = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name, "conf.toml")
 
     # Load the configuration file
     config = ConfigurationFile(conf_file_path)
@@ -200,7 +200,7 @@ def attest_vm(step_name, local_port, password, vm_config_file_path):
     Attest the VM using the client binary.
 
     Args:
-        step_name (str): The step name used to identify the configuration folder in CONF_FOLDER.
+        step_name (str): The step name used to identify the configuration folder in SIMPLICITEE_STEPS_FOLDER.
         local_port (int): The local port used for the SSH tunnel.
         password (str): The disk key for attestation.
         vm_config_file_path (str): The path to the VM configuration file.
@@ -228,7 +228,7 @@ async def deploy_vm(step_name, password):
     Deploy VM files to a remote machine.
 
     Args:
-        step_name (str): The step name used to identify the configuration folder in CONF_FOLDER.
+        step_name (str): The step name used to identify the configuration folder in SIMPLICITEE_STEPS_FOLDER.
         password (str): Password for authentication or encryption.
     """
     vm_config_file_path = create_vm_configuration_file(step_name)

@@ -1,10 +1,10 @@
 import click
 import sys
 import asyncio
-from simplicitee.commands.init import init as init_command
+from simplicitee.commands.design.init import init as init_command
 from simplicitee.commands.fetch_available_configuration import fetch_available_configuration as fetch_available_configuration_command
 from simplicitee.commands.fetch_base_image import fetch_base_image as fetch_base_image_command
-from simplicitee.commands.prepare_image import prepare_image as prepare_image_command
+from simplicitee.commands.design.prepare_image import prepare_image as prepare_image_command
 from simplicitee.commands.encrypt_vm import encrypt_vm as encrypt_vm_command
 from simplicitee.commands.move_vm import move_vm as move_vm_command
 from simplicitee.commands.start import deploy_vm as deploy_vm_command
@@ -32,12 +32,12 @@ stee.add_command(test)
 @click.option('--host_name', required=True, help="Hostname in the config file.")
 @click.option('--home_folder', required=True, help="Home folder for the SSH connection.")
 @click.option('--hardware_type', required=True, help="Hardware type.")
-@click.option('--suffix_step_name', default="", help="Optional step suffix name.")
-def init(ssh_config_path, host_name, home_folder, hardware_type, suffix_step_name):
+@click.option('--prefix_step_name', default="", help="Optional step prefix name.")
+def init(ssh_config_path, host_name, home_folder, hardware_type, prefix_step_name):
     """
     Initialize the step configuration file.
     """
-    init_command(ssh_config_path, host_name, home_folder, hardware_type, suffix_step_name)
+    init_command(ssh_config_path, host_name, home_folder, hardware_type, prefix_step_name)
 
 @stee.command()
 @click.option('--step_name', required=True, help="Step name.")

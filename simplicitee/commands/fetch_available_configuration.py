@@ -1,6 +1,6 @@
 from simplicitee.utils.ssh import resolve_host_config, execute_remote_command
 from simplicitee.utils.configuration_file import *
-from simplicitee import CONF_FOLDER, CONF_FILE_NAME, CPS_STEE_FOLDER, CSP_CONFIGURATION_FILE_NAME
+from simplicitee import SIMPLICITEE_STEPS_FOLDER, SIMPLICITEE_STEP_CONF_FILENAME, CPS_STEE_FOLDER, CSP_CONFIGURATION_FILE_NAME
 import os
 import toml
 
@@ -9,7 +9,7 @@ def fetch_available_configuration(step_name, default=False):
     Fetch available configuration information from a remote machine and update the configuration TOML file.
 
     Args:
-        step_name (str): The step name used to identify the right configuration folder in CONF_FOLDER. This folder contains the conf.toml file.
+        step_name (str): The step name used to identify the right configuration folder in SIMPLICITEE_STEPS_FOLDER. This folder contains the conf.toml file.
         default (bool): If True, automatically select the first option for each list without user interaction.
     
     This function connects to a remote machine using SSH, retrieves the available configuration details,
@@ -22,7 +22,7 @@ def fetch_available_configuration(step_name, default=False):
     """
 
     # Define the path to the configuration file
-    config_file_path = os.path.join(CONF_FOLDER, step_name, CONF_FILE_NAME)
+    config_file_path = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name, SIMPLICITEE_STEP_CONF_FILENAME)
 
     # Load the configuration file
     mgr = ConfigManager(config_file_path)

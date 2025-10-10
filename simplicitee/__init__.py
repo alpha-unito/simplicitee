@@ -3,8 +3,22 @@ import os
 PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 
 # Define the local configuration folder path and the image folder name
-CONF_FOLDER = os.path.expanduser("~/.stee/")
-CONF_FILE_NAME = "conf.toml"
+SIMPLICITEE_FOLDER = os.path.expanduser("~/.simplicitee")
+SIMPLICITEE_STEPS_FOLDER = os.path.join(SIMPLICITEE_FOLDER, "steps")
+SIMPLICITEE_STEP_CONF_FILENAME = "conf.toml"
+
+SIMPLICITEE_IMAGES_FOLDER = os.path.join(SIMPLICITEE_FOLDER, "images")
+SIMPLICITEE_IMAGE_NAME = "image.qcow2"
+SIMPLICITEE_OVMF_NAME = "OVMF.fd"
+SIMPLICITEE_NOCC_FOLDER = os.path.join(SIMPLICITEE_IMAGES_FOLDER, "nocc")
+SIMPLICITEE_SNP_FOLDER = os.path.join(SIMPLICITEE_IMAGES_FOLDER, "snp")
+
+SIMPLICITEE_ATTESTATION_FOLDER = os.path.join(SIMPLICITEE_FOLDER, "attestation")
+SIMPLICITEE_TRUSTEE_FOLDER = os.path.join(SIMPLICITEE_ATTESTATION_FOLDER, "trustee")
+SIMPLICITEE_KBS_CLIENT = os.path.join(SIMPLICITEE_TRUSTEE_FOLDER, "target", "release", "kbs-client")
+SIMPLICITEE_AUTH_PRIVATE_KEY = os.path.join(SIMPLICITEE_TRUSTEE_FOLDER, "kbs", "config", "private.key")
+SIMPLICITEE_AUTH_PUBLIC_KEY = os.path.join(SIMPLICITEE_TRUSTEE_FOLDER, "kbs", "config", "public.key")
+
 IMAGE_FOLDER = "image/"
 
 # Define the remote configuration folder path and configuration file name

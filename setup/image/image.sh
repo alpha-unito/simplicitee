@@ -3,27 +3,7 @@ set -euo pipefail
 
 # Load common
 source "$(dirname -- "${BASH_SOURCE[0]}")/../common/base.sh"
-OUT="$SIMPLICITEE_NOCC_DIR/$SIMPLICITEE_IMAGE_NAME"
-
-clean() {
-  TARGET_TEE="${TARGET_TEE:-""}"
-  # if TARGET_TEE is not set clean the nocc image
-  if [[ -z "$TARGET_TEE" ]]; then
-    log_info "Cleaning up nocc cloud image at $OUT"
-    rm -f "$OUT"
-    exit 0
-  fi
-  # if TARGET_TEE is set clean the corresponding image
-  if [[ ! " ${SIMPLICITEE_TARGET_TEES[@]} " =~ " $TARGET_TEE " ]]; then
-    log_error "Available target TEEs:"
-    for tee in "${SIMPLICITEE_TARGET_TEES[@]}"; do
-      log_error " - $tee"
-    done
-    exit 1
-  fi
-  log_info "Clean image for target TEE: $TARGET_TEE"
-  ${TEE_DIR}/${TARGET_TEE}.sh clean
-}
+OUT="$SIMPLICITEE_IMAGES_DIR/$SIMPLICITEE_IMAGE_NAME"
 
 fetch() {
   URL="${URL:-https://cloud-images.ubuntu.com/plucky/current/plucky-server-cloudimg-amd64.img}"
@@ -191,7 +171,7 @@ bake() {
     exit 1
   fi
   log_info "Baking image for target TEE: $TARGET_TEE"
-  ${TEE_DIR}/${TARGET_TEE}.sh bake
+  ${BASE_TEE_DIR}/${TARGET_TEE}.sh bake
 }
 
 build_boot() {
@@ -200,7 +180,27 @@ build_boot() {
     die "TARGET_TEE must be one of: ${SIMPLICITEE_TARGET_TEES[*]}"
   fi
   log_info "Building boot components for target TEE: $TARGET_TEE"
-  ${TEE_DIR}/${TARGET_TEE}.sh build_boot
+  ${BASE_TEE_DIR}/${TARGET_TEE}.sh build_boot
+}
+
+clean() {
+  TARGET_TEE="${TARGET_TEE:-""}"
+  # if TARGET_TEE is not set clean the base image
+  if [[ -z "$TARGET_TEE" ]]; then
+    log_info "Cleaning up base cloud image at $OUT"
+    rm -f "$OUT"
+    exit 0
+  fi
+  # if TARGET_TEE is set clean the corresponding image
+  if [[ ! " ${SIMPLICITEE_TARGET_TEES[@]} " =~ " $TARGET_TEE " ]]; then
+    log_error "Available target TEEs:"
+    for tee in "${SIMPLICITEE_TARGET_TEES[@]}"; do
+      log_error " - $tee"
+    done
+    exit 1
+  fi
+  log_info "Clean image for target TEE: $TARGET_TEE"
+  ${BASE_TEE_DIR}/${TARGET_TEE}.sh clean
 }
 
 # Main script

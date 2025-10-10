@@ -1,7 +1,7 @@
 # /home/USER/.simplicitee
 # ├── attestation
-# │   ├── aa_template.toml
-# │   ├── cdh_template.toml
+# │   ├── aa.toml
+# │   ├── cdh.toml
 # │   ├── kbs_config.toml
 # │   └── unlock_disks.sh
 # │   ├── trustee
@@ -11,6 +11,7 @@
 #           - kbs/config/docker-compose/kbs-config.toml
 #           - target/release/kbs-client
 # ├── images
+# │   ├── image.qcow2
 # │   ├── nocc
 # │   │   └── image.qcow2
 # │   ├── snp
@@ -29,6 +30,11 @@ export SIMPLICITEE_HOME_DIR=$(printenv HOME)/.simplicitee
 export SIMPLICITEE_ATTESTATION_DIR=$SIMPLICITEE_HOME_DIR/attestation
 export SIMPLICITEE_TRUSTEE_DIR=$SIMPLICITEE_ATTESTATION_DIR/trustee
 export SIMPLICITEE_KBS_CONFIG_FILE=$SIMPLICITEE_ATTESTATION_DIR/kbs_config.toml
+export SIMPLICITEE_AA_FILE=$SIMPLICITEE_ATTESTATION_DIR/aa.toml
+export SIMPLICITEE_CDH_FILE=$SIMPLICITEE_ATTESTATION_DIR/cdh.toml
+export SIMPLICITEE_AS_PORT=50004
+export SIMPLICITEE_KBS_PORT=8080
+export SIMPLICITEE_RVPS_PORT=50003
 
 # Images
 export SIMPLICITEE_IMAGES_DIR=$SIMPLICITEE_HOME_DIR/images
@@ -38,7 +44,7 @@ export SIMPLICITEE_SNP_DIR=$SIMPLICITEE_IMAGES_DIR/snp
 export SIMPLICITEE_SEV_DIR=$SIMPLICITEE_IMAGES_DIR/sev
 export SIMPLICITEE_ES_DIR=$SIMPLICITEE_IMAGES_DIR/es
 export SIMPLICITEE_TDX_DIR=$SIMPLICITEE_IMAGES_DIR/tdx
-export SIMPLICITEE_TARGET_TEES=("snp" "sev" "es" "tdx")
+export SIMPLICITEE_TARGET_TEES=("nocc" "snp" "sev" "es" "tdx")
 
 # Steps
 export SIMPLICITEE_STEPS_DIR=$SIMPLICITEE_HOME_DIR/steps
