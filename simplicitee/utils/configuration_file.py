@@ -1,3 +1,40 @@
+"""
+Configuration manager utilities.
+
+This module provides `ConfigManager` and the Pydantic `Config` model used by
+Simplicitee to manage TOML configuration files for steps. Features:
+
+- Strong validation via Pydantic models for the top-level config and
+  hardware-specific sections.
+- Enforces exactly one hardware-specific section that matches `hardware_type`.
+- Convenient create/load/update/save helpers and dotted-path updates.
+
+Quick usage:
+
+    from pathlib import Path
+    from simplicitee.utils.configuration_file import (
+        ConfigManager, SSHConfig, Attestation, Runtime
+    )
+
+    cm = ConfigManager(Path('/path/to/config.toml'))
+    # create a new config (writes file)
+    cfg = cm.create(
+        ssh_config=SSHConfig(path='~/.ssh/config', host='host', remote_home='/home/ubuntu'),
+        attestation=Attestation(kbs_url='https://kbs', kbs_client='client', kbs_admin_key='key'),
+        data_protection_conf='/etc/dataprot',
+        runtime=Runtime(vcpu=2, memory=2048, hypervisor='qemu', ip_address='10.0.2.5', mac_address='52:54:00:aa:bb:cc'),
+        hardware_type='nocc',
+        hardware_opts={}
+    )
+
+    # load an existing config
+    cfg = cm.load()
+    # update a dotted path
+    cm.update('runtime.vcpu', 4)
+
+See the method docstrings below for more details.
+"""
+
 from __future__ import annotations
 from typing import Optional, Literal, Any, Dict, get_args
 from pathlib import Path

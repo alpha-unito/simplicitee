@@ -6,7 +6,7 @@ from simplicitee.commands.fetch_available_configuration import fetch_available_c
 from simplicitee.commands.fetch_base_image import fetch_base_image as fetch_base_image_command
 from simplicitee.commands.design.prepare_image import prepare_image as prepare_image_command
 from simplicitee.commands.encrypt_vm import encrypt_vm as encrypt_vm_command
-from simplicitee.commands.move_vm import move_vm as move_vm_command
+from simplicitee.commands.design.move_vm import move_vm as move_vm_command
 from simplicitee.commands.start import deploy_vm as deploy_vm_command
 from simplicitee.commands.stop import teardown_vm as teardown_vm_command
 from simplicitee.commands.stop import execute_on_vm as execute_on_vm_command
@@ -115,12 +115,12 @@ def encrypt_vm(step_name, luks_password):
 
 @stee.command()
 @click.option('--step_name', required=True, help="Step name.")
-@click.option('--non_confidential', is_flag=True, help="Indicates if the VM is non-confidential.")
-def move_vm(step_name, non_confidential=False):
+@click.option('--copy_tool', default="scp", help="Tool to use for copying files. Can be 'scp' or 'rsync'. Default is 'scp'.")
+def move_vm(step_name, copy_tool="scp"):
     """
     Move the VM image on the remote machine.
     """
-    move_vm_command(step_name, non_confidential=non_confidential)
+    asyncio.run(move_vm_command(step_name, copy_tool=copy_tool))
 
 @stee.command(name='start')
 @click.option('--luks-password', required=True, help="LUKS password for encryption.")
