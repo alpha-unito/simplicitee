@@ -67,7 +67,7 @@ def run_vm_and_wait(qcow2_image, seed_iso, ncpu, memory):
 
     cmd = [
         "qemu-system-x86_64",
-        "-enable-kvm",
+        # "-enable-kvm",
         "-m", str(memory),
         "-smp", str(ncpu),
         "-hda", qcow2_image,
@@ -77,7 +77,7 @@ def run_vm_and_wait(qcow2_image, seed_iso, ncpu, memory):
         "-nographic",
     ]
 
-    log.info(f"Launching VM... Logs will be saved to {log_path}")
+    log.info(f"Launching VM... Full logs will be saved to {log_path}. Here will be shown only cloud-init output.")
 
     # Start tailing cloud-init lines in a background thread
     tail_thread = threading.Thread(target=tail_cloud_init, args=(log_path,), daemon=True)
@@ -93,7 +93,7 @@ def run_vm_and_wait(qcow2_image, seed_iso, ncpu, memory):
 
         try:
             process.wait()
-            log.info("VM shutdown detected. Cloud-init complete!")
+            log.info("VM shutdown detected. Cloud-init complete")
         except KeyboardInterrupt:
             log.info("Interrupted. Shutting down VM.")
             process.terminate()
@@ -177,12 +177,12 @@ def prepare_image(step_name, ncpu, memory, hostname, username, ssh_key, password
         f.write(user_data_content)
 
     # Create a temporary seed ISO
-    log.info("Creating seed ISO...")
+    log.info("Creating seed ISO.")
     seed_iso_path = tempfile.mktemp(suffix=".iso")
     create_seed_iso(user_data, meta_data, seed_iso_path)
 
     # Run the VM and wait for it to complete
-    log.info("Running VM with cloud-init...")
+    log.info("Running VM with cloud-init.")
     log_path = run_vm_and_wait(image, seed_iso_path, ncpu, memory)
     log.info(f"VM logs saved to: {log_path}")
 

@@ -229,7 +229,7 @@ def attest_vm(step_name, local_port, password, vm_config_file_path):
         print(f"Error during VM attestation: {e}")
 
 '''
-async def deploy_vm(step_name, vcpu, memory, hypervisor, ip_address, mac_address):
+async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address):
     """
     Deploy a VM image.
 
@@ -237,7 +237,6 @@ async def deploy_vm(step_name, vcpu, memory, hypervisor, ip_address, mac_address
         step_name (str): The step name used to identify the configuration folder in SIMPLICITEE_STEPS_FOLDER.
         vcpu (int): Number of vCPUs to allocate for the VM.
         memory (int): Amount of memory to allocate for the VM in bytes.
-        hypervisor (str): Hypervisor path to use for running the VM. (path to qemu-system in the CSP)
         ip_address (str): Static IP address to assign to the VM.
         mac_address (str): MAC address to assign to the VM.
     """

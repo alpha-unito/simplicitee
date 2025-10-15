@@ -131,14 +131,13 @@ def move_vm(step_name, copy_tool="scp"):
 @click.argument('step_name', required=True)
 @click.option('--vcpu', required=True, type=int, help="Number of vCPUs to allocate for the VM.")
 @click.option('--memory', required=True, type=int, help="Amount of memory to allocate for the VM in bytes.")
-@click.option('--hypervisor', required=True, help="Hypervisor path to use for running the VM. (path to qemu-system in the CSP)")
 @click.option('--ip_address', required=True, help="Static IP address to assign to the VM.")
 @click.option('--mac_address', required=True, help="MAC address to assign to the VM.")
-def deploy_vm(step_name, vcpu, memory, hypervisor, ip_address, mac_address):
+def deploy_vm(step_name, vcpu, memory, ip_address, mac_address):
     """
     Deploy a VM image.
     """
-    asyncio.run(deploy_vm_command(step_name, vcpu, memory, hypervisor, ip_address, mac_address))
+    asyncio.run(deploy_vm_command(step_name, vcpu, memory, ip_address, mac_address))
 
 @stee.command(name='stop')
 @click.argument('step_name', required=True)

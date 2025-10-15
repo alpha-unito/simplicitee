@@ -13,7 +13,38 @@ users:
     ssh_authorized_keys:
       - __SSH_KEY__
 
+# Write a MAC-agnostic netplan that uses DHCP and identifies by MAC
+write_files:
+  - path: /etc/netplan/01-mac-agnostic.yaml
+    permissions: "0644"
+    content: |
+      network:
+        version: 2
+        renderer: networkd
+        ethernets:
+          en-all:
+            match:
+              name: "en*"
+            dhcp4: true
+            dhcp6: false
+            optional: true
+            dhcp-identifier: mac
+  # Stop cloud-init from managing networking on future boots
+  - path: /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg
+    permissions: "0644"
+    content: |
+      network: {config: disabled}
+
+bootcmd:
+  # Remove any MAC-pinned configs and stale leases once
+  - rm -f /etc/netplan/50-cloud-init.yaml /etc/udev/rules.d/70-persistent-net.rules || true
+  - rm -f /var/lib/dhcp/*.leases /var/lib/NetworkManager/*-leases || true
+  # (optional) ensure unique identity when cloning later
+  - rm -f /etc/machine-id && systemd-machine-id-setup
+
 runcmd:
+  - netplan generate
+  - netplan apply
   - echo "Completed. Shutting down the VM"
   - shutdown -h now
 

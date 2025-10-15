@@ -43,17 +43,17 @@ async def move_vm(step_name, copy_tool="scp"):
     if out[1]: return
 
     # copy the image file to the remote location
-    # log.info(f"Copying image file to the remote location: {remote_step_image}")
-    # copy_command = create_copy_remote_command(cfg.ssh_config.path, cfg.ssh_config.host, image_file_path, remote_step_image, copy_tool=copy_tool, vm_user_ip=(None, None), test=False)
-    # print(copy_command)
-    # process = await execute_command(copy_command, stdin=False)
-    # stdout, stderr = await process.communicate()
-    # if copy_tool == "scp":
-    #     returncode = decode_ssh_returncode(copy_command, process.returncode)
-    # else:
-    #     returncode = process.returncode
-    # out = decode_output(stdout, stderr, returncode, logger=log, success_msg=f"Image file copied successfully in {remote_step_image}.", failure_default_msg="Unknown error during remote directory creation.")
-    # if out[1]: return
+    log.info(f"Copying image file to the remote location: {remote_step_image}")
+    copy_command = create_copy_remote_command(cfg.remote_config.ssh_config_path, cfg.remote_config.ssh_hostname, image_file_path, remote_step_image, copy_tool=copy_tool, vm_user_ip=(None, None), test=False)
+    print(copy_command)
+    process = await execute_command(copy_command, stdin=False)
+    stdout, stderr = await process.communicate()
+    if copy_tool == "scp":
+        returncode = decode_ssh_returncode(copy_command, process.returncode)
+    else:
+        returncode = process.returncode
+    out = decode_output(stdout, stderr, returncode, logger=log, success_msg=f"Image file copied successfully in {remote_step_image}.", failure_default_msg="Unknown error during remote directory creation.")
+    if out[1]: return
 
     # copy the ovmf file to the remote location
     log.info(f"Copying OVMF file to the remote location: {remote_step_ovmf}")
