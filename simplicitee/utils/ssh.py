@@ -353,7 +353,7 @@ def decode_ssh_returncode(ssh_command, returncode):
         return returncode
 
 
-def decode_output(stdout, stderr, returncode):
+def decode_output(stdout, stderr, returncode, logger=None, success_msg=None, failure_default_msg=None):
     """
     Decode stdout/stderr bytes into a human-friendly string and pair with exit code.
 
@@ -374,13 +374,23 @@ def decode_output(stdout, stderr, returncode):
                corresponding exit code.
     """
     if returncode == 0:
-        if stdout:
-            return stdout.decode(), 0
-        else:
-            return "", 0
+        decoded = stdout.decode() if stdout else ""
+        if logger is not None:
+            if decoded:
+                logger.info(decoded)
+            if success_msg:
+                logger.info(success_msg)
+        return decoded, 0
     else:
         out_msg = stdout.decode() if stdout else ""
         err_msg = stderr.decode() if stderr else ""
-        return f"STDOUT: {out_msg}\nSTDERR: {err_msg}", returncode
+        combined = f"STDOUT: {out_msg}\nSTDERR: {err_msg}"
+        if logger is not None:
+            if combined:
+                logger.error(combined)
+            if failure_default_msg:
+                logger.error(failure_default_msg)
+        return combined, returncode
+
 
 

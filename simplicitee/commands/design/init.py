@@ -8,7 +8,7 @@ from simplicitee.utils.configuration_file import *
 from simplicitee.utils import get_logger
 log = get_logger('simplicitee', level=logging.INFO)
 
-def init(ssh_config_path, host_name, home_folder, hardware_type, prefix_step_name=""):
+def init(ssh_config_path, host_name, home_folder, hardware_type, hypervisor="/usr/local/bin/qemu-system-x86_64", step_name="", hardware_opts={}):
     """
     Initialize a new configuration file in the SIMPLICITEE_STEPS_FOLDER.
 
@@ -19,15 +19,15 @@ def init(ssh_config_path, host_name, home_folder, hardware_type, prefix_step_nam
     Args:
         ssh_config_path (str): Path to the SSH configuration file.
         host_name (str): Host name for the SSH connection.
-        suffix_step_name (str, optional): Optional step suffix name (not used in file naming).
+        step_name (str, optional): Optional step name to use instead of timestamp.
 
     Returns:
         str: The timestamp used for the folder name, or None if an error occurs.
     """
-    # if prefix_step_name is provided, use it as name, else use timestamp
+    # if step_name is provided, use it as name, else use timestamp
     timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
-    if prefix_step_name:
-        folder_name = prefix_step_name
+    if step_name:
+        folder_name = step_name
     else:
         folder_name = timestamp
     step_folder_path = os.path.join(SIMPLICITEE_STEPS_FOLDER, folder_name)
@@ -46,13 +46,15 @@ def init(ssh_config_path, host_name, home_folder, hardware_type, prefix_step_nam
         log.info(f"Creating configuration file: {file_path}")
         mgr = ConfigManager(file_path)
         cfg = mgr.populate_empty()
-        cfg = mgr.update("ssh_config.path", ssh_config_path)
-        cfg = mgr.update("ssh_config.host", host_name)
-        cfg = mgr.update("ssh_config.remote_home", home_folder)
+        cfg = mgr.update("remote_config.ssh_config_path", ssh_config_path)
+        cfg = mgr.update("remote_config.ssh_hostname", host_name)
+        cfg = mgr.update("remote_config.remote_home", home_folder)
+        cfg = mgr.update("remote_config.remote_hypervisor", hypervisor)
         cfg = mgr.update("attestation.kbs_url", "http://127.0.0.1:8080")
         cfg = mgr.update("attestation.kbs_client", SIMPLICITEE_KBS_CLIENT)
         cfg = mgr.update("attestation.kbs_admin_key", SIMPLICITEE_AUTH_PRIVATE_KEY)
-        cfg = mgr.set_hardware_type(hardware_type)
+        # Always pass hardware_opts to set_hardware_type
+        cfg = mgr.set_hardware_type(hardware_type, **hardware_opts)
 
         # based on hardware_type copy the right image in the step folder
         if hardware_type == "nocc":
@@ -63,6 +65,9 @@ def init(ssh_config_path, host_name, home_folder, hardware_type, prefix_step_nam
             path_ovmf_code = os.path.join(SIMPLICITEE_NOCC_FOLDER, SIMPLICITEE_OVMF_NAME)
             copy2(path_ovmf_code, step_folder_path)            
         elif hardware_type == "snp":
+            if not hardware_opts.get("cpu_family"):
+                log.error("For SNP hardware type, 'cpu_family' must be provided in hardware_opts.")
+                return timestamp
             # log.info(f"Copying SNP image to {step_folder_path}")
             # path_image = os.path.join(SIMPLICITEE_SNP_FOLDER, SIMPLICITEE_IMAGE_NAME)
             # copy2(path_image, step_folder_path)

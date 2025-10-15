@@ -159,39 +159,26 @@ CHROOT
 }
 
 build_boot() {
-  # TODO build ovmf and vars
-  return 0
-  # AMDSE_COMMIT="198778346f44002eb5627eab8d0deef72ed12ad2"
-  # SEVSNPMEASURE_VERSION="v0.0.12"
-  # TMP_BOOT_BUILD_DIR="$(mktemp -d)"
+  EDK2_VERSION="edk2-stable202508"
+  TMP_BOOT_BUILD_DIR="$(mktemp -d)"
+  log_info "Cloning edk2 repository into $TMP_BOOT_BUILD_DIR"
+  git clone --branch "$EDK2_VERSION" --single-branch https://github.com/tianocore/edk2.git "$TMP_BOOT_BUILD_DIR/edk2"
+  cd "$TMP_BOOT_BUILD_DIR/edk2"
 
-  # # Build the OVMF.fd using amdese-amdsev
-  # log_info "Cloning amdese-amdsev repository into %s" "$TMP_BOOT_BUILD_DIR"
-  # git clone https://github.com/confidential-containers/amdese-amdsev.git "$TMP_BOOT_BUILD_DIR/amdese-amdsev"
-  # cd "$TMP_BOOT_BUILD_DIR/amdese-amdsev"
-  # git checkout "$AMDSE_COMMIT"
-  # log_info "Building amdese-amdsev OVMF.fd"
-  # log_warn "The building need packages: uuid-dev python-is-python3 iasl nasm ninja-build python3-distutils libssl-dev"
-  # ./build.sh ovmf
-  # log_info "Copying OVMF.fd to %s" "$SIMPLICITEE_SNP_DIR"
-  # cp usr/local/share/qemu/OVMF.fd "$SIMPLICITEE_SNP_DIR/OVMF.fd"
-
-  # # Build the sev-snp-measure tool
-  # log_info "Cloning sev-snp-measure repository into %s" "$TMP_BOOT_BUILD_DIR"
-  # git clone --branch "$SEVSNPMEASURE_VERSION" --single-branch https://github.com/virtee/sev-snp-measure.git "$TMP_BOOT_BUILD_DIR/sev-snp-measure"
-  # cd "$TMP_BOOT_BUILD_DIR/sev-snp-measure"
-  # log_info "Building sev-snp-measure tool"
-  # python -m venv venv-snp-measure
-  # source venv-snp-measure/bin/activate
-  # pip install sev-snp-measure
-  # deactivate
-  # log_info "Copying sev-snp-measure tool to %s" "$SIMPLICITEE_SNP_DIR"
-  # cp venv-snp-measure/bin/sev-snp-measure "$SIMPLICITEE_SNP_DIR"
+  log_info "Building edk2 OVMF.fd and OVMF_VARS.fd"
+  log_warn "The building need packages: uuid-dev python-is-python3 iasl nasm ninja-build python3-distutils libssl-dev"
+  git submodule update --init
+  make -C BaseTools
+  . edksetup.sh
+  build -a X64 -t GCC5 -p OvmfPkg/OvmfPkgX64.dsc -b RELEASE
+  log_info "Copying OVMF files to $SIMPLICITEE_NOCC_DIR"
+  cp Build/OvmfX64/RELEASE_GCC5/FV/OVMF.fd "$SIMPLICITEE_NOCC_DIR"
+  # cp Build/OvmfX64/RELEASE_GCC5/FV/OVMF_VARS.fd "$SIMPLICITEE_NOCC_DIR/OVMF_VARS.fd"
 }
 
 clean() {
   # Remove previous built components
-  log_info "Cleaning up previous built components in %s" "$SIMPLICITEE_NOCC_DIR"
+  log_info "Cleaning up previous built components in $SIMPLICITEE_NOCC_DIR"
   sudo rm -rf "$SIMPLICITEE_NOCC_DIR"/* >/dev/null 2>&1 || true
 }
 

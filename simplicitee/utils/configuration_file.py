@@ -13,17 +13,16 @@ Quick usage:
 
     from pathlib import Path
     from simplicitee.utils.configuration_file import (
-        ConfigManager, SSHConfig, Attestation, Runtime
+        ConfigManager, RemoteConfig, Attestation, Runtime
     )
 
     cm = ConfigManager(Path('/path/to/config.toml'))
     # create a new config (writes file)
     cfg = cm.create(
-        ssh_config=SSHConfig(path='~/.ssh/config', host='host', remote_home='/home/ubuntu'),
+        remote_config=RemoteConfig(ssh_config_path='~/.ssh/config', ssh_hostname='host', remote_home='/home/ubuntu', remote_hypervisor='/usr/bin/qemu-system-x86_64', hardware_type='nocc'),
         attestation=Attestation(kbs_url='https://kbs', kbs_client='client', kbs_admin_key='key'),
         data_protection_conf='/etc/dataprot',
-        runtime=Runtime(vcpu=2, memory=2048, hypervisor='qemu', ip_address='10.0.2.5', mac_address='52:54:00:aa:bb:cc'),
-        hardware_type='nocc',
+        runtime=Runtime(vcpu=2, memory=2048, ip_address='10.0.2.5', mac_address='52:54:00:aa:bb:cc', username='ubuntu'),
         hardware_opts={}
     )
 
@@ -31,6 +30,7 @@ Quick usage:
     cfg = cm.load()
     # update a dotted path
     cm.update('runtime.vcpu', 4)
+    cm.update('remote_config.ssh_hostname', 'newhost')
 
 See the method docstrings below for more details.
 """
@@ -45,10 +45,17 @@ from tomlkit import document as toml_document
 
 
 # ---------- Schema ----------
-class SSHConfig(BaseModel):
-    path: str
-    host: str
+
+HardwareType = Literal["nocc", "snp", "es", "sev", "tdx", "sgx"]
+# Tuple of hardware keys derived from the Literal so we have a single source of truth
+HARDWARE_KEYS = tuple(get_args(HardwareType))
+
+class RemoteConfig(BaseModel):
+    ssh_config_path: str
+    ssh_hostname: str
     remote_home: str
+    remote_hypervisor: str
+    hardware_type: HardwareType
 
 class Attestation(BaseModel):
     kbs_url: str
@@ -58,9 +65,9 @@ class Attestation(BaseModel):
 class Runtime(BaseModel):
     vcpu: int
     memory: int
-    hypervisor: str
     ip_address: str
     mac_address: str
+    username: str
 
 # Hardware-specific sections (add fields as you need)
 class NoCCConfig(BaseModel):
@@ -81,18 +88,11 @@ class TDXConfig(BaseModel):
 class SGXConfig(BaseModel):
     pass
 
-HardwareType = Literal["nocc", "snp", "es", "sev", "tdx", "sgx"]
-# Tuple of hardware keys derived from the Literal so we have a single source of truth
-HARDWARE_KEYS = tuple(get_args(HardwareType))
-
 class Config(BaseModel):
-    ssh_config: SSHConfig
+    remote_config: RemoteConfig
     attestation: Attestation
     data_protection_conf: str
     runtime: Runtime
-
-    # Chosen type
-    hardware_type: HardwareType
 
     # Optional per-type sections (only the chosen one must be present)
     nocc: Optional[NoCCConfig] = None
@@ -104,12 +104,12 @@ class Config(BaseModel):
 
     @model_validator(mode="after")
     def validate_hardware_singleton(self):
-        hw = self.hardware_type
+        hw = self.remote_config.hardware_type
         sections = {k: getattr(self, k) for k in HARDWARE_KEYS}
         present = [k for k, v in sections.items() if v is not None]
         if len(present) != 1 or present[0] != hw:
             raise ValueError(
-                "Exactly one hardware-specific section must be defined and it must match hardware_type."
+                "Exactly one hardware-specific section must be defined and it must match remote_config.hardware_type."
             )
         return self
 
@@ -121,7 +121,7 @@ class ConfigManager:
     """
     Manages a TOML config file with validation and easy updates.
     - Enforces exactly one hardware_type section.
-    - Allows dot-path updates (e.g., 'ssh_config.path').
+    - Allows dot-path updates (e.g., 'remote_config.ssh_config_path').
     - Easy to extend: add fields to models above.
     """
 
@@ -155,11 +155,10 @@ class ConfigManager:
     def create(
         self,
         *,
-        ssh_config: SSHConfig,
+        remote_config: RemoteConfig,
         attestation: Attestation,
         data_protection_conf: str,
         runtime: Runtime,
-        hardware_type: HardwareType,
         hardware_opts: Dict[str, Any] | None = None,
         overwrite: bool = False,
     ) -> Config:
@@ -171,14 +170,13 @@ class ConfigManager:
         # Build the per-hw section dict with only one key populated
         hw_sections: Dict[str, Any] = {k: None for k in HARDWARE_KEYS}
         hardware_opts = hardware_opts or {}
-        hw_sections[hardware_type] = self._build_hw_section(hardware_type, hardware_opts)
+        hw_sections[remote_config.hardware_type] = self._build_hw_section(remote_config.hardware_type, hardware_opts)
 
         cfg = Config(
-            ssh_config=ssh_config,
+            remote_config=remote_config,
             attestation=attestation,
             data_protection_conf=data_protection_conf,
             runtime=runtime,
-            hardware_type=hardware_type,
             **hw_sections,
         )
         self.model = cfg
@@ -190,11 +188,10 @@ class ConfigManager:
         Populate the Config model with empty/default values for all properties.
         """
         empty_config = Config(
-            ssh_config=SSHConfig(path="", host="", remote_home=""),
+            remote_config=RemoteConfig(ssh_config_path="", ssh_hostname="", remote_home="", remote_hypervisor="", hardware_type=HARDWARE_KEYS[0]),
             attestation=Attestation(kbs_url="", kbs_client="", kbs_admin_key=""),
             data_protection_conf="",
-            runtime=Runtime(vcpu=0, memory=0, hypervisor="", ip_address="", mac_address=""),
-            hardware_type=HARDWARE_KEYS[0],
+            runtime=Runtime(vcpu=0, memory=0, ip_address="", mac_address="", username=""),
             nocc=NoCCConfig(),
             snp=None,
             es=None,
@@ -208,7 +205,7 @@ class ConfigManager:
     # ---- Updates ----
     def update(self, dotted_path: str, value: Any) -> Config:
         """
-        Update a field by dotted path (e.g., 'ssh_config.path', 'runtime.vcpu').
+        Update a field by dotted path (e.g., 'remote_config.ssh_config_path', 'runtime.vcpu').
         Re-validates the whole config and persists to disk.
         """
         if self.model is None:
@@ -247,7 +244,7 @@ class ConfigManager:
             self.load()
 
         data = self.model.to_dict()
-        data["hardware_type"] = hardware_type
+        data["remote_config"]["hardware_type"] = hardware_type
 
         # Reset all sections, set only the chosen one
         for key in HARDWARE_KEYS:

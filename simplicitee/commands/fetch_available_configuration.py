@@ -27,18 +27,18 @@ def fetch_available_configuration(step_name, default=False):
     # Load the configuration file
     mgr = ConfigManager(config_file_path)
     cfg = mgr.load()
-    if not cfg.ssh_config.path or not cfg.ssh_config.host or not cfg.ssh_config.remote_home:
-        print("SSH configuration is incomplete. Ensure 'path', 'host', and 'home' are set in the TOML file. Maybe you need to run 'stee init' first?")
+    if not cfg.remote_config.ssh_config_path or not cfg.remote_config.ssh_hostname or not cfg.remote_config.remote_home:
+        print("SSH configuration is incomplete. Ensure 'ssh_config_path', 'ssh_hostname', and 'remote_home' are set in the TOML file. Maybe you need to run 'stee init' first?")
         return
 
     # Resolve the host configuration
-    host_cfg = resolve_host_config(cfg.ssh_config.path, cfg.ssh_config.host)
+    host_cfg = resolve_host_config(cfg.remote_config.ssh_config_path, cfg.remote_config.ssh_hostname)
     user = host_cfg.get('user')
 
     # Fetch the available configuration from the remote machine
     remote_configuration_path = f"{CPS_STEE_FOLDER}{user}/{CSP_CONFIGURATION_FILE_NAME}"
     command = f"ls -la"
-    output = execute_remote_command(cfg.ssh_config.path, cfg.ssh_config.host, command)
+    output = execute_remote_command(cfg.remote_config.ssh_config_path, cfg.remote_config.ssh_hostname, command)
     
     available_config = toml.loads(output)
 

@@ -198,18 +198,18 @@ build_boot() {
   TMP_BOOT_BUILD_DIR="$(mktemp -d)"
 
   # Build the OVMF.fd using amdese-amdsev
-  log_info "Cloning amdese-amdsev repository into %s" "$TMP_BOOT_BUILD_DIR"
+  log_info "Cloning amdese-amdsev repository into $TMP_BOOT_BUILD_DIR"
   git clone https://github.com/confidential-containers/amdese-amdsev.git "$TMP_BOOT_BUILD_DIR/amdese-amdsev"
   cd "$TMP_BOOT_BUILD_DIR/amdese-amdsev"
   git checkout "$AMDSE_COMMIT"
   log_info "Building amdese-amdsev OVMF.fd"
   log_warn "The building need packages: uuid-dev python-is-python3 iasl nasm ninja-build python3-distutils libssl-dev"
   ./build.sh ovmf
-  log_info "Copying OVMF.fd to %s" "$SIMPLICITEE_SNP_DIR"
+  log_info "Copying OVMF.fd to $SIMPLICITEE_SNP_DIR"
   cp usr/local/share/qemu/OVMF.fd "$SIMPLICITEE_SNP_DIR/OVMF.fd"
 
   # Build the sev-snp-measure tool
-  log_info "Cloning sev-snp-measure repository into %s" "$TMP_BOOT_BUILD_DIR"
+  log_info "Cloning sev-snp-measure repository into $TMP_BOOT_BUILD_DIR"
   git clone --branch "$SEVSNPMEASURE_VERSION" --single-branch https://github.com/virtee/sev-snp-measure.git "$TMP_BOOT_BUILD_DIR/sev-snp-measure"
   cd "$TMP_BOOT_BUILD_DIR/sev-snp-measure"
   log_info "Building sev-snp-measure tool"
@@ -217,14 +217,14 @@ build_boot() {
   source venv-snp-measure/bin/activate
   pip install sev-snp-measure
   deactivate
-  log_info "Copying sev-snp-measure tool to %s" "$SIMPLICITEE_SNP_DIR"
+  log_info "Copying sev-snp-measure tool to $SIMPLICITEE_SNP_DIR"
   cp venv-snp-measure/bin/sev-snp-measure "$SIMPLICITEE_SNP_DIR"
   # ./sev-snp-measure.py --mode snp --ovmf ../OVMF.fd --vcpus 4 --vcpu-type EPYC-v4 > measurement.txt
 }
 
 clean() {
   # Remove previous built components
-  log_info "Cleaning up previous built components in %s" "$SIMPLICITEE_SNP_DIR"
+  log_info "Cleaning up previous built components in $SIMPLICITEE_SNP_DIR"
   sudo rm -rf "$SIMPLICITEE_SNP_DIR"/* >/dev/null 2>&1 || true
 }
 

@@ -7,6 +7,7 @@ import logging
 from shutil import copy2
 
 from simplicitee import *
+from simplicitee.utils.configuration_file import *
 from simplicitee.utils import get_logger
 log = get_logger('simplicitee', level=logging.INFO)
 
@@ -184,3 +185,10 @@ def prepare_image(step_name, ncpu, memory, hostname, username, ssh_key, password
     log.info("Running VM with cloud-init...")
     log_path = run_vm_and_wait(image, seed_iso_path, ncpu, memory)
     log.info(f"VM logs saved to: {log_path}")
+
+    # Update the username in the config file
+    log.info(f"Updating the VM username in config file to '{username}'")
+    config_file_path = os.path.join(step_folder_path, SIMPLICITEE_STEP_CONF_FILENAME)
+    mgr = ConfigManager(config_file_path)
+    cfg = mgr.load()
+    cfg = mgr.update("runtime.username", username)

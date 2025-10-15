@@ -4,11 +4,16 @@ import subprocess
 import socket
 import re
 import asyncio
-# from simplicitee.utils.configuration_file import ConfigurationFile
-from simplicitee.utils.ssh import connect_with_jump_chain, resolve_host_config, execute_remote_command
-from simplicitee import SIMPLICITEE_STEPS_FOLDER, IMAGE_FOLDER, PROJECT_ROOT, CPS_STEE_FOLDER
-from simplicitee.commands.stop import execute_on_vm
+import logging
 
+from simplicitee.utils.ssh import *
+from simplicitee.utils.configuration_file import *
+from simplicitee import *
+from simplicitee.commands.stop import execute_on_vm
+from simplicitee.utils import get_logger
+log = get_logger('simplicitee', level=logging.INFO)
+
+'''
 def create_vm_configuration_file(step_name):
     """
     Create a VM configuration file based on a template and populate it with values
@@ -223,28 +228,74 @@ def attest_vm(step_name, local_port, password, vm_config_file_path):
     except subprocess.CalledProcessError as e:
         print(f"Error during VM attestation: {e}")
 
-async def deploy_vm(step_name, password):
+'''
+async def deploy_vm(step_name, vcpu, memory, hypervisor, ip_address, mac_address):
     """
-    Deploy VM files to a remote machine.
+    Deploy a VM image.
 
     Args:
         step_name (str): The step name used to identify the configuration folder in SIMPLICITEE_STEPS_FOLDER.
-        password (str): Password for authentication or encryption.
+        vcpu (int): Number of vCPUs to allocate for the VM.
+        memory (int): Amount of memory to allocate for the VM in bytes.
+        hypervisor (str): Hypervisor path to use for running the VM. (path to qemu-system in the CSP)
+        ip_address (str): Static IP address to assign to the VM.
+        mac_address (str): MAC address to assign to the VM.
     """
-    vm_config_file_path = create_vm_configuration_file(step_name)
-    local_port, process = start_ssh_tunnel(step_name)
-    if local_port is None or process is None:
-        print("Failed to start SSH tunnel. Exiting deployment.")
+    # check if the step folder and configuration file exist
+    step_folder_path = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name)
+    if not os.path.exists(step_folder_path):
+        log.error(f"Step folder does not exist: {step_folder_path}")
         return
-    if not launch_remote_vm(step_name):
-        print("Failed to launch remote VM. Exiting deployment.")
-        return
-    attest_vm(step_name, local_port, password, vm_config_file_path)
-    stop_ssh_tunnel(process)
+    
+    # load the configuration file
+    conf_file_path = os.path.join(step_folder_path, SIMPLICITEE_STEP_CONF_FILENAME)
+    mgr = ConfigManager(conf_file_path)
+    cfg = mgr.load()
 
-    print("Checking if VM is reachable...")
-    _ , result = await execute_on_vm(step_name, ["hostname"], test=True)
-    if result == 0:
-        print("VM is reachable via SSH.")
+    # extract required configuration details
+    ssh_config_path = cfg.remote_config.ssh_config_path
+    remote_host = cfg.remote_config.ssh_hostname
+    remote_home = cfg.remote_config.remote_home
+    hypervisor = cfg.remote_config.remote_hypervisor
+    hardware_type = cfg.remote_config.hardware_type
+
+    # ISO and OVMF fetch
+    remote_step_folder_path = os.path.join(remote_home, step_name)
+    remote_image_file_path = os.path.join(remote_step_folder_path, SIMPLICITEE_IMAGE_NAME)
+    remote_ovmf_file_path = os.path.join(remote_step_folder_path, SIMPLICITEE_OVMF_NAME)
+
+    # check if the image and ovmf files exist remotely
+    check_ssh_command = create_ssh_command(cfg.remote_config.ssh_config_path, cfg.remote_config.ssh_hostname, ['ls', '-l', remote_image_file_path], (None, None), test=True)
+    process = await execute_command(check_ssh_command, stdin=False)
+    stdout, stderr = await process.communicate()
+    returncode = decode_ssh_returncode(check_ssh_command, process.returncode)
+    out = decode_output(stdout, stderr, returncode, logger=log, success_msg="VM image exist remotely", failure_default_msg="VM image does not exist remotely")
+    if out[1]: return
+    check_ssh_command = create_ssh_command(cfg.remote_config.ssh_config_path, cfg.remote_config.ssh_hostname, ['ls', '-l', remote_ovmf_file_path], (None, None), test=True)
+    process = await execute_command(check_ssh_command, stdin=False)
+    stdout, stderr = await process.communicate()
+    returncode = decode_ssh_returncode(check_ssh_command, process.returncode)
+    out = decode_output(stdout, stderr, returncode, logger=log, success_msg="OVMF file exist remotely", failure_default_msg="OVMF file does not exist remotely")
+    if out[1]: return
+
+    if hardware_type == "nocc":
+        log.info("Deploying VM in no-CC mode")
+        qemu_command = f"{hypervisor} -enable-kvm -machine q35 -m {memory} -smp {vcpu} -drive if=virtio,format=qcow2,file={remote_image_file_path} -display none -daemonize -netdev bridge,id=vmnic,br=virbr0 -device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic,romfile=,mac={mac_address} -bios {remote_ovmf_file_path}"
+        ssh_qemu_command = create_ssh_command(ssh_config_path, remote_host, qemu_command.split(" "), (None, None), test=False)
+        process = await execute_command(ssh_qemu_command, stdin=False)
+        stdout, stderr = await process.communicate()
+        returncode = decode_ssh_returncode(ssh_qemu_command, process.returncode)
+        out = decode_output(stdout, stderr, returncode, logger=log, success_msg="VM started successfully in no-CC mode", failure_default_msg="Failed to start VM in no-CC mode")
+        if out[1]: return
+        log.info("Saving runtime in the configuration file")
+        cfg = mgr.update("runtime.vcpu", vcpu)
+        cfg = mgr.update("runtime.memory", memory)
+        cfg = mgr.update("runtime.ip_address", ip_address)
+        cfg = mgr.update("runtime.mac_address", mac_address)
+
+    elif hardware_type == "snp":
+        log.info("Deploying VM in SEV-SNP mode")
+        qemu_command = f"{hypervisor} -enable-kvm -cpu EPYC-v4 -machine q35 -smp {vcpu} -m {memory} -no-reboot -bios {remote_ovmf_file_path} -netdev bridge,id=vmnic,br=virbr0 -device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic,romfile=,mac={mac_address} -drive file={remote_image_file_path},if=none,id=disk0,format=qcow2 -device virtio-scsi-pci,id=scsi0,disable-legacy=on,iommu_platform=true -device scsi-hd,drive=disk0,bootindex=1 -machine memory-encryption=sev0,vmport=off -object memory-backend-memfd,id=ram1,size={memory},share=true,prealloc=false -machine memory-backend=ram1 -object sev-snp-guest,id=sev0,policy=0x30000,cbitpos=51,reduced-phys-bits=1,kernel-hashes=on -vga none -daemonize"
     else:
-        print("VM is NOT reachable via SSH.")
+        log.error(f"Unsupported hardware type: {hardware_type}")
+        return

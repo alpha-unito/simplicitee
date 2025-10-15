@@ -7,13 +7,13 @@ from simplicitee.commands.fetch_base_image import fetch_base_image as fetch_base
 from simplicitee.commands.design.prepare_image import prepare_image as prepare_image_command
 from simplicitee.commands.encrypt_vm import encrypt_vm as encrypt_vm_command
 from simplicitee.commands.design.move_vm import move_vm as move_vm_command
-from simplicitee.commands.start import deploy_vm as deploy_vm_command
+from simplicitee.commands.runtime.start import deploy_vm as deploy_vm_command
 from simplicitee.commands.stop import teardown_vm as teardown_vm_command
 from simplicitee.commands.stop import execute_on_vm as execute_on_vm_command
 from simplicitee.commands.stop import test_command as test_command_cmd
-from simplicitee.commands.benchmark.boot import benchmark_vm as benchmark_vm_command
-from simplicitee.commands.benchmark.boot import benchmark_non_confidential_vm as benchmark_non_confidential_vm_command
-from simplicitee.commands.benchmark.boot import deploy_non_confidential_vm_test as deploy_non_confidential_vm_test_command
+# from simplicitee.commands.benchmark.boot import benchmark_vm as benchmark_vm_command
+# from simplicitee.commands.benchmark.boot import benchmark_non_confidential_vm as benchmark_non_confidential_vm_command
+# from simplicitee.commands.benchmark.boot import deploy_non_confidential_vm_test as deploy_non_confidential_vm_test_command
 from simplicitee.commands.inspect import inspect_vm as inspect_vm_command
 
 @click.group()
@@ -32,12 +32,17 @@ stee.add_command(test)
 @click.option('--host_name', required=True, help="Hostname in the config file.")
 @click.option('--home_folder', required=True, help="Home folder for the SSH connection.")
 @click.option('--hardware_type', required=True, help="Hardware type.")
-@click.option('--prefix_step_name', default="", help="Optional step prefix name.")
-def init(ssh_config_path, host_name, home_folder, hardware_type, prefix_step_name):
+@click.option('--hypervisor', default="/usr/local/bin/qemu-system-x86_64", help="Path to the hypervisor (qemu-system-x86_64).")
+@click.option('--step_name', default="", help="Optional step name.")
+@click.option('--cpu_family', default=None, help="CPU family (for SNP hardware type).")
+def init(ssh_config_path, host_name, home_folder, hardware_type, hypervisor, step_name, cpu_family):
     """
     Initialize the step configuration file.
     """
-    init_command(ssh_config_path, host_name, home_folder, hardware_type, prefix_step_name)
+    hardware_opts = {}
+    if hardware_type == "snp" and cpu_family:
+        hardware_opts["cpu_family"] = cpu_family
+    init_command(ssh_config_path, host_name, home_folder, hardware_type, hypervisor, step_name, hardware_opts=hardware_opts)
 
 @stee.command()
 @click.option('--step_name', required=True, help="Step name.")
@@ -123,13 +128,17 @@ def move_vm(step_name, copy_tool="scp"):
     asyncio.run(move_vm_command(step_name, copy_tool=copy_tool))
 
 @stee.command(name='start')
-@click.option('--luks-password', required=True, help="LUKS password for encryption.")
 @click.argument('step_name', required=True)
-def deploy_vm(step_name, luks_password):
+@click.option('--vcpu', required=True, type=int, help="Number of vCPUs to allocate for the VM.")
+@click.option('--memory', required=True, type=int, help="Amount of memory to allocate for the VM in bytes.")
+@click.option('--hypervisor', required=True, help="Hypervisor path to use for running the VM. (path to qemu-system in the CSP)")
+@click.option('--ip_address', required=True, help="Static IP address to assign to the VM.")
+@click.option('--mac_address', required=True, help="MAC address to assign to the VM.")
+def deploy_vm(step_name, vcpu, memory, hypervisor, ip_address, mac_address):
     """
     Deploy a VM image.
     """
-    asyncio.run(deploy_vm_command(step_name, luks_password))
+    asyncio.run(deploy_vm_command(step_name, vcpu, memory, hypervisor, ip_address, mac_address))
 
 @stee.command(name='stop')
 @click.argument('step_name', required=True)
@@ -173,24 +182,24 @@ def inspect_vm(step_name):
     print(vm_info)
     return vm_info
 
-@test.command()
-@click.option('--step_name', required=True, help="Step name.")
-@click.option('--luks_password', required=True, help="LUKS password for encryption.")
-@click.option('--iterations', default=10, help="Number of iterations for benchmarking.")
-def benchmark_vm(step_name, luks_password, iterations=10):
-    """
-    Deploy a VM image and take startup time.
-    """
-    benchmark_vm_command(step_name, luks_password, iterations=iterations)
+# @test.command()
+# @click.option('--step_name', required=True, help="Step name.")
+# @click.option('--luks_password', required=True, help="LUKS password for encryption.")
+# @click.option('--iterations', default=10, help="Number of iterations for benchmarking.")
+# def benchmark_vm(step_name, luks_password, iterations=10):
+#     """
+#     Deploy a VM image and take startup time.
+#     """
+#     benchmark_vm_command(step_name, luks_password, iterations=iterations)
 
-@test.command()
-@click.option('--step_name', required=True, help="Step name.")
-@click.option('--iterations', default=10, help="Number of iterations for benchmarking.")
-def benchmark_non_confidential_vm(step_name, iterations=10):
-    """
-    Deploy a non-confidential VM image and take startup time.
-    """
-    benchmark_non_confidential_vm_command(step_name, iterations=iterations)
+# @test.command()
+# @click.option('--step_name', required=True, help="Step name.")
+# @click.option('--iterations', default=10, help="Number of iterations for benchmarking.")
+# def benchmark_non_confidential_vm(step_name, iterations=10):
+#     """
+#     Deploy a non-confidential VM image and take startup time.
+#     """
+#     benchmark_non_confidential_vm_command(step_name, iterations=iterations)
 
 @test.command(name='start')
 @click.argument('step_name', required=True)
