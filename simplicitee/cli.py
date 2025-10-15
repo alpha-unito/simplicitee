@@ -2,19 +2,19 @@ import click
 import sys
 import asyncio
 from simplicitee.commands.design.init import init as init_command
-from simplicitee.commands.fetch_available_configuration import fetch_available_configuration as fetch_available_configuration_command
-from simplicitee.commands.fetch_base_image import fetch_base_image as fetch_base_image_command
 from simplicitee.commands.design.prepare_image import prepare_image as prepare_image_command
 from simplicitee.commands.encrypt_vm import encrypt_vm as encrypt_vm_command
 from simplicitee.commands.design.move_vm import move_vm as move_vm_command
 from simplicitee.commands.runtime.start import deploy_vm as deploy_vm_command
-from simplicitee.commands.stop import teardown_vm as teardown_vm_command
-from simplicitee.commands.stop import execute_on_vm as execute_on_vm_command
-from simplicitee.commands.stop import test_command as test_command_cmd
+from simplicitee.commands.runtime.stop import teardown_vm as teardown_vm_command
+from simplicitee.commands.runtime.exec import execute_on_vm as execute_on_vm_command
+from simplicitee.commands.runtime.inspect import inspect_vm as inspect_vm_command
+# from simplicitee.commands.fetch_available_configuration import fetch_available_configuration as fetch_available_configuration_command
+# from simplicitee.commands.fetch_base_image import fetch_base_image as fetch_base_image_command
+# from simplicitee.commands.stop import test_command as test_command_cmd
 # from simplicitee.commands.benchmark.boot import benchmark_vm as benchmark_vm_command
 # from simplicitee.commands.benchmark.boot import benchmark_non_confidential_vm as benchmark_non_confidential_vm_command
 # from simplicitee.commands.benchmark.boot import deploy_non_confidential_vm_test as deploy_non_confidential_vm_test_command
-from simplicitee.commands.inspect import inspect_vm as inspect_vm_command
 
 @click.group()
 def stee():
@@ -44,24 +44,24 @@ def init(ssh_config_path, host_name, home_folder, hardware_type, hypervisor, ste
         hardware_opts["cpu_family"] = cpu_family
     init_command(ssh_config_path, host_name, home_folder, hardware_type, hypervisor, step_name, hardware_opts=hardware_opts)
 
-@stee.command()
-@click.option('--step_name', required=True, help="Step name.")
-@click.option('--default', is_flag=True, help="Use default configuration without user prompt.")
-def fetch_available_configuration(step_name, default=False):
-    """
-    Fetch available configuration information.
-    """
-    fetch_available_configuration_command(step_name, default=default)
+# @stee.command()
+# @click.option('--step_name', required=True, help="Step name.")
+# @click.option('--default', is_flag=True, help="Use default configuration without user prompt.")
+# def fetch_available_configuration(step_name, default=False):
+#     """
+#     Fetch available configuration information.
+#     """
+#     fetch_available_configuration_command(step_name, default=default)
 
 
-@stee.command()
-@click.option('--step_name', required=True, help="Step name.")
-def fetch_base_image(step_name):
-    """
-    Fetch base image, kernel, initramfs and OVMF for the hardware specified in step_name.
-    """
-    # Call the fetch_base_image function from fetch_base_image.py
-    fetch_base_image_command(step_name)
+# @stee.command()
+# @click.option('--step_name', required=True, help="Step name.")
+# def fetch_base_image(step_name):
+#     """
+#     Fetch base image, kernel, initramfs and OVMF for the hardware specified in step_name.
+#     """
+#     # Call the fetch_base_image function from fetch_base_image.py
+#     fetch_base_image_command(step_name)
 
 @stee.command()
 @click.option('--step_name', required=True, help="Step name.")
@@ -78,36 +78,36 @@ def prepare_image(step_name, ncpu, memory, hostname, username, ssh_key, password
     # `ssh_key` will be a tuple when multiple=True; pass through to the command handler
     prepare_image_command(step_name, ncpu=ncpu, memory=memory, hostname=hostname, username=username, ssh_key=ssh_key, password=password)
 
-@stee.command()
-@click.option('--ssh_config_path', required=True, type=click.Path(exists=True), help="Path to the SSH config file.")
-@click.option('--host_name', required=True, help="Host name.")
-@click.option('--home_folder', required=True, help="Home folder for the SSH connection.")
-@click.option('--suffix_step_name', default="", help="Optional step suffix name.")
-def design_vm(ssh_config_path, host_name, home_folder, suffix_step_name):
-    """
-    Run all commands sequentially: init, fetch-hardware, and fetch-base-image.
+# @stee.command()
+# @click.option('--ssh_config_path', required=True, type=click.Path(exists=True), help="Path to the SSH config file.")
+# @click.option('--host_name', required=True, help="Host name.")
+# @click.option('--home_folder', required=True, help="Home folder for the SSH connection.")
+# @click.option('--suffix_step_name', default="", help="Optional step suffix name.")
+# def design_vm(ssh_config_path, host_name, home_folder, suffix_step_name):
+#     """
+#     Run all commands sequentially: init, fetch-hardware, and fetch-base-image.
 
-    Args:
-        ssh_config_path: Path to the SSH configuration file.
-        host_name: Host name for the SSH connection.
-        step_name: Step name used for configuration and hardware fetching.
-        hardware_type: Optional hardware type to skip user prompt in fetch-base-image.
-    """
-    # Step 1: Initialize the configuration
-    print("Running init command...")
-    timestamp = init_command(ssh_config_path, host_name, home_folder, suffix_step_name)
-    if not timestamp:
-        print("Initialization failed. Exiting.")
-        return
-    step_name = timestamp + suffix_step_name
+#     Args:
+#         ssh_config_path: Path to the SSH configuration file.
+#         host_name: Host name for the SSH connection.
+#         step_name: Step name used for configuration and hardware fetching.
+#         hardware_type: Optional hardware type to skip user prompt in fetch-base-image.
+#     """
+#     # Step 1: Initialize the configuration
+#     print("Running init command...")
+#     timestamp = init_command(ssh_config_path, host_name, home_folder, suffix_step_name)
+#     if not timestamp:
+#         print("Initialization failed. Exiting.")
+#         return
+#     step_name = timestamp + suffix_step_name
 
-    # Step 2: Fetch available configuration
-    print("Running fetch-available-configuration command...")
-    fetch_available_configuration_command(step_name, default=True)
+#     # Step 2: Fetch available configuration
+#     print("Running fetch-available-configuration command...")
+#     fetch_available_configuration_command(step_name, default=True)
 
-    # Step 3: Fetch base image
-    print("Running fetch-base-image command...")
-    fetch_base_image_command(step_name)
+#     # Step 3: Fetch base image
+#     print("Running fetch-base-image command...")
+#     fetch_base_image_command(step_name)
 
 @stee.command()
 @click.option('--step_name', required=True, help="Step name.")
@@ -147,19 +147,10 @@ def teardown_vm(step_name):
     """
     asyncio.run(teardown_vm_command(step_name))
 
-@stee.command()
-@click.option('--step_name', required=True, help="Step name.")
-def test_command(step_name):
-    """
-    Execute a command on the VM.
-    """
-    asyncio.run(test_command_cmd(step_name))
-
-
 @stee.command(name="exec")
-@click.option('--test', is_flag=True, help="Run in test mode.")
-@click.option('--quiet', is_flag=True, help="Run in quiet mode.")
-@click.option('--stdin', is_flag=True, help="Run with stdin enabled on PIPE")
+@click.option('--test', default=True, is_flag=True, help="Run in test mode.")
+@click.option('--quiet', default=False, is_flag=True, help="Run in quiet mode.")
+@click.option('--stdin', default=False, is_flag=True, help="Run with stdin enabled on PIPE")
 @click.argument('step_name', required=True)
 @click.argument('command', nargs=-1, required=True)
 def execute_on_vm(step_name, command, test=False, quiet=False, stdin=False):
@@ -178,7 +169,6 @@ def inspect_vm(step_name):
     Inspect the VM and return its configuration.
     """
     vm_info = asyncio.run(inspect_vm_command(step_name))
-    print(vm_info)
     return vm_info
 
 # @test.command()
@@ -200,13 +190,13 @@ def inspect_vm(step_name):
 #     """
 #     benchmark_non_confidential_vm_command(step_name, iterations=iterations)
 
-@test.command(name='start')
-@click.argument('step_name', required=True)
-def deploy_non_confidential_vm(step_name):
-    """
-    Deploy a non-confidential VM image.
-    """
-    asyncio.run(deploy_non_confidential_vm_test_command(step_name))
+# @test.command(name='start')
+# @click.argument('step_name', required=True)
+# def deploy_non_confidential_vm(step_name):
+#     """
+#     Deploy a non-confidential VM image.
+#     """
+#     asyncio.run(deploy_non_confidential_vm_test_command(step_name))
 
 if __name__ == '__main__':
     stee()
