@@ -6,15 +6,6 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../../common/base.sh"
 
 OUT=${SIMPLICITEE_SNP_DIR}/${SIMPLICITEE_IMAGE_NAME}
 NBD_DEV="${NBD_DEV:-/dev/nbd1}"
-# # Template configuration files for attestation-agent and confidential-data-hub
-# AA_CONFIG="${AA_CONFIG:-${SIMPLICITEE_ATTESTATION_DIR}/aa_template.toml}"
-# CDH_CONFIG="${CDH_CONFIG:-${SIMPLICITEE_ATTESTATION_DIR}/cdh_template.toml}"
-
-# # The following are used to substitute variables in the config files
-# AS_IP="${AS_IP:-130.192.212.209}"
-# AS_PORT="${AS_PORT:-50004}"
-# KBS_IP="${KBS_IP:-130.192.212.209}"
-# KBS_PORT="${KBS_PORT:-8080}"
 
 # runtime state (initialized so `clean` is safe if `bake` exits early)
 TMP_BOOT_BUILD_DIR=""
@@ -115,12 +106,6 @@ bake() {
   sudo cp "$SIMPLICITEE_AA_FILE" "$MNT/opt/guest-conf/aa.toml"
   sudo cp "$SIMPLICITEE_CDH_FILE" "$MNT/opt/guest-conf/cdh.toml"
 
-  # sed -e "s|AS_IP|$AS_IP|g" -e "s|AS_PORT|$AS_PORT|g" \
-  #     -e "s|KBS_IP|$KBS_IP|g" -e "s|KBS_PORT|$KBS_PORT|g" \
-  #     "$AA_CONFIG" | sudo tee "$MNT/opt/guest-conf/aa.toml" >/dev/null
-  # sed -e "s|KBS_IP|$KBS_IP|g" -e "s|KBS_PORT|$KBS_PORT|g" \
-  #     "$CDH_CONFIG" | sudo tee "$MNT/opt/guest-conf/cdh.toml" >/dev/null
-
   # Chroot and bake the guest components (kernel, attestation-agent, confidential-data-hub)
   sudo chroot "$MNT" /bin/bash -eux <<'CHROOT'
 # Update and install kernel
@@ -193,24 +178,39 @@ CHROOT
 }
 
 build_boot() {
-  AMDSE_COMMIT="198778346f44002eb5627eab8d0deef72ed12ad2"
+  GIT_OVMF_URL="https://github.com/AMDESE/ovmf.git"
+  AMDSE_COMMIT="fbe0805b2091393406952e84724188f8c1941837"
+  GIT_SEVSNPMEASURE_URL="https://github.com/virtee/sev-snp-measure.git"
   SEVSNPMEASURE_VERSION="v0.0.12"
   TMP_BOOT_BUILD_DIR="$(mktemp -d)"
 
-  # Build the OVMF.fd using amdese-amdsev
-  log_info "Cloning amdese-amdsev repository into $TMP_BOOT_BUILD_DIR"
-  git clone https://github.com/confidential-containers/amdese-amdsev.git "$TMP_BOOT_BUILD_DIR/amdese-amdsev"
-  cd "$TMP_BOOT_BUILD_DIR/amdese-amdsev"
+  GCC_VERSION=$(gcc -v 2>&1 | tail -1 | awk '{print $3}')
+  GCC_MAJOR=$(echo $GCC_VERSION | awk -F . '{print $1}')
+  GCC_MINOR=$(echo $GCC_VERSION | awk -F . '{print $2}')
+  if [ "$GCC_MAJOR" == "4" ]; then
+      GCCVERS="GCC${GCC_MAJOR}${GCC_MINOR}"
+  else
+      GCCVERS="GCC5"
+  fi
+
+  # Build the OVMF.fd using AMDSESEV repository
+  log_info "Cloning $GIT_OVMF_URL repository into $TMP_BOOT_BUILD_DIR"
+  git clone "$GIT_OVMF_URL" "$TMP_BOOT_BUILD_DIR/ovmf"
+  cd "$TMP_BOOT_BUILD_DIR/ovmf"
   git checkout "$AMDSE_COMMIT"
-  log_info "Building amdese-amdsev OVMF.fd"
+  log_info "Building OVMF.fd"
   log_warn "The building need packages: uuid-dev python-is-python3 iasl nasm ninja-build python3-distutils libssl-dev"
-  ./build.sh ovmf
+  git submodule update --init --recursive
+  make -C BaseTools clean
+  make -C BaseTools -j"$(nproc)"
+  . ./edksetup.sh --reconfig
+  nice build -q --cmd-len=64436 -n $(getconf _NPROCESSORS_ONLN) ${GCCVERS:+-t $GCCVERS} -a X64 -p OvmfPkg/OvmfPkgX64.dsc
   log_info "Copying OVMF.fd to $SIMPLICITEE_SNP_DIR"
-  cp usr/local/share/qemu/OVMF.fd "$SIMPLICITEE_SNP_DIR/OVMF.fd"
+  cp "$TMP_BOOT_BUILD_DIR/ovmf/Build/OvmfX64/DEBUG_$GCCVERS/FV/OVMF.fd" "$SIMPLICITEE_SNP_DIR/OVMF.fd"
 
   # Build the sev-snp-measure tool
-  log_info "Cloning sev-snp-measure repository into $TMP_BOOT_BUILD_DIR"
-  git clone --branch "$SEVSNPMEASURE_VERSION" --single-branch https://github.com/virtee/sev-snp-measure.git "$TMP_BOOT_BUILD_DIR/sev-snp-measure"
+  log_info "Cloning $GIT_SEVSNPMEASURE_URL repository into $TMP_BOOT_BUILD_DIR"
+  git clone --branch "$SEVSNPMEASURE_VERSION" --single-branch "$GIT_SEVSNPMEASURE_URL" "$TMP_BOOT_BUILD_DIR/sev-snp-measure"
   cd "$TMP_BOOT_BUILD_DIR/sev-snp-measure"
   log_info "Building sev-snp-measure tool"
   python -m venv venv-snp-measure

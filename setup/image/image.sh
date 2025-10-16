@@ -174,6 +174,145 @@ bake() {
   ${BASE_TEE_DIR}/${TARGET_TEE}.sh bake
 }
 
+shrink() {
+  TARGET_TEE="${TARGET_TEE:-""}"
+  if [[ ! " ${SIMPLICITEE_TARGET_TEES[@]} " =~ " $TARGET_TEE " ]]; then
+    log_error "Available target TEEs:"
+    for tee in "${SIMPLICITEE_TARGET_TEES[@]}"; do
+      log_error " - $tee"
+    done
+    exit 1
+  fi
+  
+  # Determine the image path based on TARGET_TEE
+  case "$TARGET_TEE" in
+    nocc)
+      OUT="${SIMPLICITEE_NOCC_DIR}/${SIMPLICITEE_IMAGE_NAME}"
+      ;;
+    snp)
+      OUT="${SIMPLICITEE_SNP_DIR}/${SIMPLICITEE_IMAGE_NAME}"
+      ;;
+    sev)
+      OUT="${SIMPLICITEE_SEV_DIR}/${SIMPLICITEE_IMAGE_NAME}"
+      ;;
+    es)
+      OUT="${SIMPLICITEE_ES_DIR}/${SIMPLICITEE_IMAGE_NAME}"
+      ;;
+    tdx)
+      OUT="${SIMPLICITEE_TDX_DIR}/${SIMPLICITEE_IMAGE_NAME}"
+      ;;
+    *)
+      die "Unknown TARGET_TEE: $TARGET_TEE"
+      ;;
+  esac
+
+  NBD_DEV="${NBD_DEV:-/dev/nbd1}"
+  MNT=""
+  ROOT_MOUNTED=0
+
+  need_root
+  need qemu-nbd
+  need qemu-img
+  need zerofree
+
+  if [[ ! -f "$OUT" ]]; then
+    die "Output file $OUT does not exist. Run 'bake' first."
+  fi
+
+  log_info "Shrinking image for target TEE: $TARGET_TEE"
+  log_info "Starting shrink process for $OUT"
+  
+  # Get initial size
+  INITIAL_SIZE=$(du -h "$OUT" | cut -f1)
+  log_info "Initial physical size: $INITIAL_SIZE"
+
+  # clean nbd and attach the image
+  sudo modprobe nbd max_part=32
+  log_info "Cleaning up any connected NBD devices"
+  for nbd in /dev/nbd*; do
+    [ -b "$nbd" ] && sudo qemu-nbd -d "$nbd" >/dev/null 2>&1 || true
+  done
+  log_info "Attaching image $OUT to $NBD_DEV"
+  sudo qemu-nbd -c "$NBD_DEV" "$OUT"
+  sleep 2
+
+  # derive ROOT and ESP from `fdisk -l`
+  fd_out="$(sudo fdisk -l "$NBD_DEV")" || die "fdisk failed on $NBD_DEV"
+  ROOT_PART="$(
+    awk '
+      $1 ~ /^\/dev\/nbd/ {
+        type=""; for (i=6; i<=NF; i++) type = type $i (i<NF ? " " : "")
+        if (type ~ /(EFI|BIOS boot|Microsoft|extended|swap|LVM|RAID)/) next
+        sectors = $4 + 0
+        if (sectors > max) { max=sectors; root=$1 }
+      }
+      END { if (root!="") print root; }
+    ' <<<"$fd_out"
+  )"
+  ESP_PART="$(
+    awk '$1 ~ /^\/dev\/nbd/ && $0 ~ /EFI System/ { print $1; exit }' <<<"$fd_out"
+  )"
+  [[ -n "$ROOT_PART" && -b "$ROOT_PART" ]] || die "Could not determine root partition"
+
+  ROOT_FSTYPE="$(sudo blkid -o value -s TYPE "$ROOT_PART" || true)"
+  log_info "Root partition: $ROOT_PART (FS: ${ROOT_FSTYPE:-unknown})"
+
+  # Zero free space on root partition
+  log_info "Zeroing free space on root partition (this may take a while)"
+  if [[ "$ROOT_FSTYPE" == "ext"* ]]; then
+    # For ext2/3/4, use zerofree (requires unmounted or read-only mount)
+    sudo zerofree -v "$ROOT_PART" || log_warn "zerofree failed, trying alternative method"
+  else
+    # For other filesystems, mount and use dd
+    MNT="$(mktemp -d)"
+    sudo mount "$ROOT_PART" "$MNT"
+    ROOT_MOUNTED=1
+    
+    log_info "Writing zeros to free space"
+    sudo dd if=/dev/zero of="$MNT/zerofile" bs=1M status=progress 2>&1 || true
+    sudo rm -f "$MNT/zerofile"
+    sudo sync
+    
+    sudo umount "$MNT"
+    ROOT_MOUNTED=0
+    rmdir "$MNT"
+  fi
+
+  # Cleanup function for shrink
+  cleanup_shrink() {
+    if [[ -n "${ROOT_MOUNTED:-}" && "$ROOT_MOUNTED" = "1" && -n "${MNT:-}" ]]; then
+      sudo umount "$MNT" >/dev/null 2>&1 || true
+      rmdir "$MNT" >/dev/null 2>&1 || true
+    fi
+    if [[ -n "${NBD_DEV:-}" ]]; then
+      sudo qemu-nbd -d "$NBD_DEV" >/dev/null 2>&1 || true
+    fi
+  }
+  trap cleanup_shrink EXIT
+
+  # Disconnect NBD
+  log_info "Disconnecting NBD device"
+  sudo qemu-nbd -d "$NBD_DEV"
+  sleep 1
+
+  # Convert with compression to reclaim space
+  TMP_OUT="${OUT}.tmp"
+  log_info "Converting image with compression to reclaim space"
+  qemu-img convert -O qcow2 -c -p "$OUT" "$TMP_OUT"
+  
+  # Replace original with compressed version
+  mv "$TMP_OUT" "$OUT"
+  
+  # Get final size
+  FINAL_SIZE=$(du -h "$OUT" | cut -f1)
+  log_info "Shrink completed"
+  log_info "Initial size: $INITIAL_SIZE"
+  log_info "Final size: $FINAL_SIZE"
+  log_info "Image shrunk: $OUT"
+  
+  trap - EXIT
+}
+
 build_boot() {
   TARGET_TEE="${TARGET_TEE:-""}"
   if [[ ! " ${SIMPLICITEE_TARGET_TEES[@]} " =~ " $TARGET_TEE " ]]; then
@@ -205,13 +344,14 @@ clean() {
 
 # Main script
 case "${1:-}" in
-  fetch|grow|clean|bake|build_boot) ;;
+  fetch|grow|clean|bake|shrink|build_boot) ;;
   *)
-    echo "Usage: $0 {fetch|grow|clean|bake|build_boot}"
+    echo "Usage: $0 {fetch|grow|clean|bake|shrink|build_boot}"
     echo "  fetch - Download the cloud image"
     echo "  grow - Resize the cloud image"
     echo "  clean - Remove the cloud image"
     echo "  bake - Bake the cloud image for the target TEE specified by TARGET_TEE"
+    echo "  shrink - Shrink the cloud image for the target TEE specified by TARGET_TEE"
     echo "  build_boot - Build boot components for the target TEE specified by TARGET_TEE"
     exit 1
     ;;
@@ -227,6 +367,9 @@ if [[ "${1:-}" == "clean" ]]; then
 fi
 if [[ "${1:-}" == "bake" ]]; then
   bake
+fi
+if [[ "${1:-}" == "shrink" ]]; then
+  shrink
 fi
 if [[ "${1:-}" == "build_boot" ]]; then
   build_boot

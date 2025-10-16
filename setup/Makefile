@@ -46,7 +46,8 @@ image_clean: init
 
 # TARGET_TEE can be nocc | sev | es | snp | tdx
 image_bake: init
-	TARGET_TEE="$(TARGET_TEE)" ./image/image.sh bake
+# 	TARGET_TEE="$(TARGET_TEE)" ./image/image.sh bake
+	TARGET_TEE="$(TARGET_TEE)" ./image/image.sh shrink
 
 # TARGET_TEE can be nocc | sev | es | snp | tdx
 image_build_boot: init

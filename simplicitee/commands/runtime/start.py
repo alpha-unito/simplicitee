@@ -52,18 +52,18 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address):
     process = await execute_command(check_ssh_command, stdin=False)
     stdout, stderr = await process.communicate()
     returncode = decode_ssh_returncode(check_ssh_command, process.returncode)
-    out = decode_output(stdout, stderr, returncode, logger=log, success_msg="VM image exist remotely", failure_default_msg="VM image does not exist remotely")
+    out = decode_output(stdout, stderr, returncode, logger=None, success_msg="VM image exist remotely", failure_default_msg="VM image does not exist remotely")
     if out[1]: return
     check_ssh_command = create_ssh_command(cfg.remote_config.ssh_config_path, cfg.remote_config.ssh_hostname, ['ls', '-l', remote_ovmf_file_path], (None, None), test=True)
     process = await execute_command(check_ssh_command, stdin=False)
     stdout, stderr = await process.communicate()
     returncode = decode_ssh_returncode(check_ssh_command, process.returncode)
-    out = decode_output(stdout, stderr, returncode, logger=log, success_msg="OVMF file exist remotely", failure_default_msg="OVMF file does not exist remotely")
+    out = decode_output(stdout, stderr, returncode, logger=None, success_msg="OVMF file exist remotely", failure_default_msg="OVMF file does not exist remotely")
     if out[1]: return
 
     if hardware_type == "nocc":
         log.info("Deploying VM in no-CC mode")
-        qemu_command = f"{hypervisor} -enable-kvm -machine q35 -m {memory} -smp {vcpu} -drive if=virtio,format=qcow2,file={remote_image_file_path} -display none -daemonize -netdev bridge,id=vmnic,br=virbr0 -device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic,romfile=,mac={mac_address} -bios {remote_ovmf_file_path}"
+        qemu_command = f"{hypervisor} -enable-kvm -machine q35 -m {memory}M -smp {vcpu} -drive if=virtio,format=qcow2,file={remote_image_file_path} -display none -daemonize -netdev bridge,id=vmnic,br=virbr0 -device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic,romfile=,mac={mac_address} -bios {remote_ovmf_file_path}"
         ssh_qemu_command = create_ssh_command(ssh_config_path, remote_host, qemu_command.split(" "), (None, None), test=False)
         process = await execute_command(ssh_qemu_command, stdin=False)
         stdout, stderr = await process.communicate()
@@ -78,7 +78,21 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address):
 
     elif hardware_type == "snp":
         log.info("Deploying VM in SEV-SNP mode")
-        qemu_command = f"{hypervisor} -enable-kvm -cpu EPYC-v4 -machine q35 -smp {vcpu} -m {memory} -no-reboot -bios {remote_ovmf_file_path} -netdev bridge,id=vmnic,br=virbr0 -device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic,romfile=,mac={mac_address} -drive file={remote_image_file_path},if=none,id=disk0,format=qcow2 -device virtio-scsi-pci,id=scsi0,disable-legacy=on,iommu_platform=true -device scsi-hd,drive=disk0,bootindex=1 -machine memory-encryption=sev0,vmport=off -object memory-backend-memfd,id=ram1,size={memory},share=true,prealloc=false -machine memory-backend=ram1 -object sev-snp-guest,id=sev0,policy=0x30000,cbitpos=51,reduced-phys-bits=1,kernel-hashes=on -vga none -daemonize"
+        cpu_family = cfg.snp.cpu_family
+        # kernel-hashes=on just to verify kernel and initrd integrity, not strictly needed
+        qemu_command = f"{hypervisor} -enable-kvm -cpu {cpu_family} -machine q35 -smp {vcpu} -m {memory}M -no-reboot -bios {remote_ovmf_file_path} -netdev bridge,id=vmnic,br=virbr0 -device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic,romfile=,mac={mac_address} -drive file={remote_image_file_path},if=none,id=disk0,format=qcow2 -device virtio-scsi-pci,id=scsi0,disable-legacy=on,iommu_platform=true -device scsi-hd,drive=disk0,bootindex=1 -machine memory-encryption=sev0,vmport=off -object memory-backend-memfd,id=ram1,size={memory}M,share=true,prealloc=false -machine memory-backend=ram1 -object sev-snp-guest,id=sev0,policy=0x30000,cbitpos=51,reduced-phys-bits=1 -vga none -display none -daemonize"
+        log.info(f"Starting VM with command: {qemu_command}")
+        ssh_qemu_command = create_ssh_command(ssh_config_path, remote_host, qemu_command.split(" "), (None, None), test=False)
+        process = await execute_command(ssh_qemu_command, stdin=False)
+        stdout, stderr = await process.communicate()
+        returncode = decode_ssh_returncode(ssh_qemu_command, process.returncode)
+        out = decode_output(stdout, stderr, returncode, logger=log, success_msg="VM started successfully in SEV-SNP mode", failure_default_msg="Failed to start VM in SEV-SNP mode")
+        if out[1]: return
+        log.info("Saving runtime in the configuration file")
+        cfg = mgr.update("runtime.vcpu", vcpu)
+        cfg = mgr.update("runtime.memory", memory)
+        cfg = mgr.update("runtime.ip_address", ip_address)
+        cfg = mgr.update("runtime.mac_address", mac_address)
     else:
         log.error(f"Unsupported hardware type: {hardware_type}")
         return
