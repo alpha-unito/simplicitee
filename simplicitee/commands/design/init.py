@@ -74,8 +74,17 @@ def init(ssh_config_path, host_name, home_folder, hardware_type, hypervisor="/us
             log.info(f"Copying OVMF files to {step_folder_path}")
             path_ovmf_code = os.path.join(SIMPLICITEE_SNP_FOLDER, SIMPLICITEE_OVMF_NAME)
             copy2(path_ovmf_code, step_folder_path)
+        elif hardware_type == "tdx":
+            log.info(f"Copying TDX image to {step_folder_path}")
+            path_image = os.path.join(SIMPLICITEE_TDX_FOLDER, SIMPLICITEE_IMAGE_NAME)
+            copy2(path_image, step_folder_path)
+            # log.info(f"Copying OVMF files to {step_folder_path}")
+            # path_ovmf_code = os.path.join(SIMPLICITEE_TDX_FOLDER, SIMPLICITEE_OVMF_NAME)
+            # copy2(path_ovmf_code, step_folder_path)
         else:
             log.error(f"Unknown hardware type '{hardware_type}'. No image copied.")
+            if os.path.exists(step_folder_path):
+                rmtree(step_folder_path)
             return timestamp
 
         log.info(f"Configuration initialized in {file_path}")

@@ -30,7 +30,7 @@ bake() {
     log_info "Removing existing output file $OUT"
     rm -f "$OUT"
   fi
-  log_info "Copying base image to $OUT"
+  log_info "Copying default image to $OUT"
   cp -f "${SIMPLICITEE_IMAGES_DIR}/${SIMPLICITEE_IMAGE_NAME}" "$OUT"
 
   # clean nbd and attach the image

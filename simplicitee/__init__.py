@@ -14,6 +14,7 @@ SIMPLICITEE_IMAGE_NAME = "image.qcow2"
 SIMPLICITEE_OVMF_NAME = "OVMF.fd"
 SIMPLICITEE_NOCC_FOLDER = os.path.join(SIMPLICITEE_IMAGES_FOLDER, "nocc")
 SIMPLICITEE_SNP_FOLDER = os.path.join(SIMPLICITEE_IMAGES_FOLDER, "snp")
+SIMPLICITEE_TDX_FOLDER = os.path.join(SIMPLICITEE_IMAGES_FOLDER, "tdx")
 
 SIMPLICITEE_ATTESTATION_FOLDER = os.path.join(SIMPLICITEE_FOLDER, "attestation")
 SIMPLICITEE_TRUSTEE_FOLDER = os.path.join(SIMPLICITEE_ATTESTATION_FOLDER, "trustee")
@@ -23,11 +24,11 @@ SIMPLICITEE_AUTH_PUBLIC_KEY = os.path.join(SIMPLICITEE_TRUSTEE_FOLDER, "kbs", "c
 
 IMAGE_FOLDER = "image/"
 
-# Define the remote configuration folder path and configuration file name
-CPS_STEE_FOLDER = "/etc/stee/"
-CSP_CONFIGURATION_FILE_NAME = "available_configuration.toml"
+# # Define the remote configuration folder path and configuration file name
+# CPS_STEE_FOLDER = "/etc/stee/"
+# CSP_CONFIGURATION_FILE_NAME = "available_configuration.toml"
 
-# Define the curated catolog access information
-CURATED_IMAGES_CONFIG_FILE = os.path.expanduser("~/.ssh/config")
-CURATED_IMAGES_HOST_ALIAS = "santis-2.maas"
-CURATED_IMAGES_FOLDER = "/etc/stee/catalog_images/"
+# # Define the curated catolog access information
+# CURATED_IMAGES_CONFIG_FILE = os.path.expanduser("~/.ssh/config")
+# CURATED_IMAGES_HOST_ALIAS = "santis-2.maas"
+# CURATED_IMAGES_FOLDER = "/etc/stee/catalog_images/"

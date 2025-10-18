@@ -30,8 +30,8 @@ bake() {
     log_info "Removing existing output file $OUT"
     rm -f "$OUT"
   fi
-  log_info "Copying nocc image to $OUT"
-  cp -f "${SIMPLICITEE_NOCC_DIR}/${SIMPLICITEE_IMAGE_NAME}" "$OUT"
+  log_info "Copying default image to $OUT"
+  cp -f "${SIMPLICITEE_IMAGES_DIR}/${SIMPLICITEE_IMAGE_NAME}" "$OUT"
 
   # clean nbd and attach the image
   sudo modprobe nbd max_part=32
@@ -209,16 +209,16 @@ build_boot() {
   cp "$TMP_BOOT_BUILD_DIR/ovmf/Build/OvmfX64/DEBUG_$GCCVERS/FV/OVMF.fd" "$SIMPLICITEE_SNP_DIR/OVMF.fd"
 
   # Build the sev-snp-measure tool
-  log_info "Cloning $GIT_SEVSNPMEASURE_URL repository into $TMP_BOOT_BUILD_DIR"
-  git clone --branch "$SEVSNPMEASURE_VERSION" --single-branch "$GIT_SEVSNPMEASURE_URL" "$TMP_BOOT_BUILD_DIR/sev-snp-measure"
-  cd "$TMP_BOOT_BUILD_DIR/sev-snp-measure"
-  log_info "Building sev-snp-measure tool"
-  python -m venv venv-snp-measure
-  source venv-snp-measure/bin/activate
-  pip install sev-snp-measure
-  deactivate
-  log_info "Copying sev-snp-measure tool to $SIMPLICITEE_SNP_DIR"
-  cp venv-snp-measure/bin/sev-snp-measure "$SIMPLICITEE_SNP_DIR"
+  log_info "Cloning $GIT_SEVSNPMEASURE_URL repository into $SIMPLICITEE_SNP_DIR"
+  git clone --branch "$SEVSNPMEASURE_VERSION" --single-branch "$GIT_SEVSNPMEASURE_URL" "$SIMPLICITEE_SNP_DIR/sev-snp-measure"
+  # cd "$TMP_BOOT_BUILD_DIR/sev-snp-measure"
+  # log_info "Building sev-snp-measure tool"
+  # python -m venv venv-snp-measure
+  # source venv-snp-measure/bin/activate
+  # pip install sev-snp-measure
+  # deactivate
+  # log_info "Copying sev-snp-measure tool to $SIMPLICITEE_SNP_DIR"
+  # cp venv-snp-measure/bin/sev-snp-measure "$SIMPLICITEE_SNP_DIR"
   # ./sev-snp-measure.py --mode snp --ovmf ../OVMF.fd --vcpus 4 --vcpu-type EPYC-v4 > measurement.txt
 }
 

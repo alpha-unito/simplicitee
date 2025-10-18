@@ -93,6 +93,38 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address):
         cfg = mgr.update("runtime.memory", memory)
         cfg = mgr.update("runtime.ip_address", ip_address)
         cfg = mgr.update("runtime.mac_address", mac_address)
+
+    elif hardware_type == "tdx":
+        log.info("Deploying VM in TDX mode")
+        # Build the command as a string to properly handle the JSON object through shell
+        # The JSON object needs to be in single quotes with double quotes inside for proper shell parsing
+        tdx_json = '{"qom-type":"tdx-guest","id":"tdx","quote-generation-socket":{"type":"vsock","cid":"2","port":"4050"}}'
+        qemu_command = (
+            f"{hypervisor} -cpu host -accel kvm "
+            f"-machine q35,kernel_irqchip=split,confidential-guest-support=tdx,memory-backend=mem0 "
+            f"-m {memory}M -smp {vcpu} "
+            f"-object '{tdx_json}' "
+            f"-object memory-backend-ram,id=mem0,size={memory}M "
+            f"-bios {remote_ovmf_file_path} "
+            f"-netdev bridge,id=vmnic,br=virbr0 "
+            f"-device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic,romfile=,mac={mac_address} "
+            f"-drive file={remote_image_file_path},if=none,id=disk0,format=qcow2 "
+            f"-device virtio-blk-pci,drive=disk0 "
+            f"-device vhost-vsock-pci,guest-cid=3 "
+            f"-nographic -vga none -display none -daemonize -nodefaults"
+        )
+        log.info(f"Starting VM with command: {qemu_command}")
+        ssh_qemu_command = create_ssh_command(ssh_config_path, remote_host, [qemu_command], (None, None), test=False)
+        process = await execute_command(ssh_qemu_command, stdin=False)
+        stdout, stderr = await process.communicate()
+        returncode = decode_ssh_returncode(ssh_qemu_command, process.returncode)
+        out = decode_output(stdout, stderr, returncode, logger=log, success_msg="VM started successfully in TDX mode", failure_default_msg="Failed to start VM in TDX mode")
+        if out[1]: return
+        log.info("Saving runtime in the configuration file")
+        cfg = mgr.update("runtime.vcpu", vcpu)
+        cfg = mgr.update("runtime.memory", memory)
+        cfg = mgr.update("runtime.ip_address", ip_address)
+        cfg = mgr.update("runtime.mac_address", mac_address)
     else:
         log.error(f"Unsupported hardware type: {hardware_type}")
         return
