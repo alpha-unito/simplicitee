@@ -29,9 +29,9 @@ async def move_vm(step_name, copy_tool="scp"):
     if not os.path.exists(image_file_path):
         log.error(f"Image file does not exist: {image_file_path}")
         return
-    # if not os.path.exists(ovmf_file_path):
-    #     log.error(f"OVMF file does not exist: {ovmf_file_path}")
-    #     return
+    if not os.path.exists(ovmf_file_path):
+        log.error(f"OVMF file does not exist: {ovmf_file_path}")
+        return
 
     # create the remote directory for the step
     log.info(f"Creating step directory in the remote location: {remote_step_folder}")
@@ -56,14 +56,14 @@ async def move_vm(step_name, copy_tool="scp"):
     if out[1]: return
 
     # copy the ovmf file to the remote location
-    # log.info(f"Copying OVMF file to the remote location: {remote_step_ovmf}")
-    # copy_command = create_copy_remote_command(cfg.remote_config.ssh_config_path, cfg.remote_config.ssh_hostname, ovmf_file_path, remote_step_ovmf, copy_tool=copy_tool, vm_user_ip=(None, None), test=False)
-    # print(copy_command)
-    # process = await execute_command(copy_command, stdin=False)
-    # stdout, stderr = await process.communicate()
-    # if copy_tool == "scp":
-    #     returncode = decode_ssh_returncode(copy_command, process.returncode)
-    # else:
-    #     returncode = process.returncode
-    # out = decode_output(stdout, stderr, returncode, logger=log, success_msg=f"OVMF file copied successfully in {remote_step_ovmf}.", failure_default_msg="Unknown error during remote directory creation.")
-    # if out[1]: return
+    log.info(f"Copying OVMF file to the remote location: {remote_step_ovmf}")
+    copy_command = create_copy_remote_command(cfg.remote_config.ssh_config_path, cfg.remote_config.ssh_hostname, ovmf_file_path, remote_step_ovmf, copy_tool=copy_tool, vm_user_ip=(None, None), test=False)
+    print(copy_command)
+    process = await execute_command(copy_command, stdin=False)
+    stdout, stderr = await process.communicate()
+    if copy_tool == "scp":
+        returncode = decode_ssh_returncode(copy_command, process.returncode)
+    else:
+        returncode = process.returncode
+    out = decode_output(stdout, stderr, returncode, logger=log, success_msg=f"OVMF file copied successfully in {remote_step_ovmf}.", failure_default_msg="Unknown error during remote directory creation.")
+    if out[1]: return

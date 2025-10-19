@@ -53,14 +53,19 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address):
     stdout, stderr = await process.communicate()
     returncode = decode_ssh_returncode(check_ssh_command, process.returncode)
     out = decode_output(stdout, stderr, returncode, logger=None, success_msg="VM image exist remotely", failure_default_msg="VM image does not exist remotely")
-    if out[1]: return
+    if out[1] == 2 : 
+        log.info(f"VM image file not found remotely ({remote_image_file_path})")
+        return
+    
     check_ssh_command = create_ssh_command(cfg.remote_config.ssh_config_path, cfg.remote_config.ssh_hostname, ['ls', '-l', remote_ovmf_file_path], (None, None), test=True)
     process = await execute_command(check_ssh_command, stdin=False)
     stdout, stderr = await process.communicate()
     returncode = decode_ssh_returncode(check_ssh_command, process.returncode)
     out = decode_output(stdout, stderr, returncode, logger=None, success_msg="OVMF file exist remotely", failure_default_msg="OVMF file does not exist remotely")
-    if out[1]: return
-
+    if out[1] == 2 : 
+        log.info(f"OVMF file not found remotely ({remote_ovmf_file_path})")
+        return
+        
     if hardware_type == "nocc":
         log.info("Deploying VM in no-CC mode")
         qemu_command = f"{hypervisor} -enable-kvm -machine q35 -m {memory}M -smp {vcpu} -drive if=virtio,format=qcow2,file={remote_image_file_path} -display none -daemonize -netdev bridge,id=vmnic,br=virbr0 -device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic,romfile=,mac={mac_address} -bios {remote_ovmf_file_path}"

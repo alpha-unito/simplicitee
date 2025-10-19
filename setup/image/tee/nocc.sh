@@ -159,20 +159,37 @@ CHROOT
 }
 
 build_boot() {
+  GIT_OVMF_URL="https://github.com/tianocore/edk2.git"
   EDK2_VERSION="edk2-stable202508"
   TMP_BOOT_BUILD_DIR="$(mktemp -d)"
+
+  GCC_VERSION=$(gcc -v 2>&1 | tail -1 | awk '{print $3}')
+  GCC_MAJOR=$(echo $GCC_VERSION | awk -F . '{print $1}')
+  GCC_MINOR=$(echo $GCC_VERSION | awk -F . '{print $2}')
+  if [ "$GCC_MAJOR" == "4" ]; then
+      GCCVERS="GCC${GCC_MAJOR}${GCC_MINOR}"
+  else
+      GCCVERS="GCC5"
+  fi
+
   log_info "Cloning edk2 repository into $TMP_BOOT_BUILD_DIR"
-  git clone --branch "$EDK2_VERSION" --single-branch https://github.com/tianocore/edk2.git "$TMP_BOOT_BUILD_DIR/edk2"
+  git clone --branch "$EDK2_VERSION" --single-branch "$GIT_OVMF_URL" "$TMP_BOOT_BUILD_DIR/edk2"
   cd "$TMP_BOOT_BUILD_DIR/edk2"
 
-  log_info "Building edk2 OVMF.fd and OVMF_VARS.fd"
+  log_info "Building edk2 OVMF.fd (OvmfPkg/OvmfPkgX64.dsc)"
   log_warn "The building need packages: uuid-dev python-is-python3 iasl nasm ninja-build python3-distutils libssl-dev"
   git submodule update --init
   make -C BaseTools
+  # edksetup.sh expects some vars to be unset; disable nounset while sourcing it
+  had_nounset=0
+  if [[ -o nounset ]]; then had_nounset=1; set +u; fi
+  export PYTHON_COMMAND=${PYTHON_COMMAND:-python3}
   . edksetup.sh
-  build -a X64 -t GCC5 -p OvmfPkg/OvmfPkgX64.dsc -b RELEASE
-  log_info "Copying OVMF files to $SIMPLICITEE_NOCC_DIR"
-  cp Build/OvmfX64/RELEASE_GCC5/FV/OVMF.fd "$SIMPLICITEE_NOCC_DIR"
+  if (( had_nounset )); then set -u; fi
+  nice build -q --cmd-len=64436 -n $(getconf _NPROCESSORS_ONLN) -a X64 -t $GCCVERS -p OvmfPkg/OvmfPkgX64.dsc -b RELEASE
+  
+  log_info "Copying OVMF file to $SIMPLICITEE_NOCC_DIR"
+  cp Build/OvmfX64/RELEASE_$GCCVERS/FV/OVMF.fd "$SIMPLICITEE_NOCC_DIR"
   # cp Build/OvmfX64/RELEASE_GCC5/FV/OVMF_VARS.fd "$SIMPLICITEE_NOCC_DIR/OVMF_VARS.fd"
 }
 

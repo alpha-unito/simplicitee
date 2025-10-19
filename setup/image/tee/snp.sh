@@ -203,8 +203,13 @@ build_boot() {
   git submodule update --init --recursive
   make -C BaseTools clean
   make -C BaseTools -j"$(nproc)"
+  # edksetup.sh expects some vars to be unset; disable nounset while sourcing it
+  had_nounset=0
+  if [[ -o nounset ]]; then had_nounset=1; set +u; fi
+  export PYTHON_COMMAND=${PYTHON_COMMAND:-python3}
   . ./edksetup.sh --reconfig
-  nice build -q --cmd-len=64436 -n $(getconf _NPROCESSORS_ONLN) ${GCCVERS:+-t $GCCVERS} -a X64 -p OvmfPkg/OvmfPkgX64.dsc
+  if (( had_nounset )); then set -u; fi
+  nice build -q --cmd-len=64436 -n $(getconf _NPROCESSORS_ONLN) -t $GCCVERS -a X64 -p OvmfPkg/OvmfPkgX64.dsc
   log_info "Copying OVMF.fd to $SIMPLICITEE_SNP_DIR"
   cp "$TMP_BOOT_BUILD_DIR/ovmf/Build/OvmfX64/DEBUG_$GCCVERS/FV/OVMF.fd" "$SIMPLICITEE_SNP_DIR/OVMF.fd"
 

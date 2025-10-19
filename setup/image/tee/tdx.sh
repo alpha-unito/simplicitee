@@ -202,10 +202,8 @@ CHROOT
 }
 
 build_boot() {
-  GIT_OVMF_URL="https://github.com/AMDESE/ovmf.git"
-  AMDSE_COMMIT="fbe0805b2091393406952e84724188f8c1941837"
-  GIT_SEVSNPMEASURE_URL="https://github.com/virtee/sev-snp-measure.git"
-  SEVSNPMEASURE_VERSION="v0.0.12"
+  GIT_OVMF_URL="https://github.com/tianocore/edk2.git"
+  EDK2_VERSION="edk2-stable202508"
   TMP_BOOT_BUILD_DIR="$(mktemp -d)"
 
   GCC_VERSION=$(gcc -v 2>&1 | tail -1 | awk '{print $3}')
@@ -219,31 +217,24 @@ build_boot() {
 
   # Build the OVMF.fd using AMDSESEV repository
   log_info "Cloning $GIT_OVMF_URL repository into $TMP_BOOT_BUILD_DIR"
-  git clone "$GIT_OVMF_URL" "$TMP_BOOT_BUILD_DIR/ovmf"
-  cd "$TMP_BOOT_BUILD_DIR/ovmf"
-  git checkout "$AMDSE_COMMIT"
-  log_info "Building OVMF.fd"
+  git clone --branch "$EDK2_VERSION" --single-branch "$GIT_OVMF_URL" "$TMP_BOOT_BUILD_DIR/edk2"
+  cd "$TMP_BOOT_BUILD_DIR/edk2"
+  
+  log_info "Building edk2 OVMF.fd (OvmfPkg/IntelTdx/IntelTdxX64.dsc)"
   log_warn "The building need packages: uuid-dev python-is-python3 iasl nasm ninja-build python3-distutils libssl-dev"
   git submodule update --init --recursive
   make -C BaseTools clean
   make -C BaseTools -j"$(nproc)"
+  # edksetup.sh expects some vars to be unset; disable nounset while sourcing it
+  had_nounset=0
+  if [[ -o nounset ]]; then had_nounset=1; set +u; fi
+  export PYTHON_COMMAND=${PYTHON_COMMAND:-python3}
   . ./edksetup.sh --reconfig
-  nice build -q --cmd-len=64436 -n $(getconf _NPROCESSORS_ONLN) ${GCCVERS:+-t $GCCVERS} -a X64 -p OvmfPkg/OvmfPkgX64.dsc
-  log_info "Copying OVMF.fd to $SIMPLICITEE_SNP_DIR"
-  cp "$TMP_BOOT_BUILD_DIR/ovmf/Build/OvmfX64/DEBUG_$GCCVERS/FV/OVMF.fd" "$SIMPLICITEE_SNP_DIR/OVMF.fd"
+  if (( had_nounset )); then set -u; fi
+  nice build -q --cmd-len=64436 -n $(getconf _NPROCESSORS_ONLN) -a X64 -t $GCCVERS -p OvmfPkg/IntelTdx/IntelTdxX64.dsc -b RELEASE
 
-  # Build the sev-snp-measure tool
-  log_info "Cloning $GIT_SEVSNPMEASURE_URL repository into $SIMPLICITEE_SNP_DIR"
-  git clone --branch "$SEVSNPMEASURE_VERSION" --single-branch "$GIT_SEVSNPMEASURE_URL" "$SIMPLICITEE_SNP_DIR/sev-snp-measure"
-  # cd "$TMP_BOOT_BUILD_DIR/sev-snp-measure"
-  # log_info "Building sev-snp-measure tool"
-  # python -m venv venv-snp-measure
-  # source venv-snp-measure/bin/activate
-  # pip install sev-snp-measure
-  # deactivate
-  # log_info "Copying sev-snp-measure tool to $SIMPLICITEE_SNP_DIR"
-  # cp venv-snp-measure/bin/sev-snp-measure "$SIMPLICITEE_SNP_DIR"
-  # ./sev-snp-measure.py --mode snp --ovmf ../OVMF.fd --vcpus 4 --vcpu-type EPYC-v4 > measurement.txt
+  log_info "Copying OVMF.fd to $SIMPLICITEE_TDX_DIR"
+  cp "$TMP_BOOT_BUILD_DIR/edk2/Build/IntelTdx/RELEASE_$GCCVERS/FV/OVMF.fd" "$SIMPLICITEE_TDX_DIR/OVMF.fd"
 }
 
 clean() {

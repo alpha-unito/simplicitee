@@ -58,9 +58,9 @@ def init(ssh_config_path, host_name, home_folder, hardware_type, hypervisor="/us
 
         # based on hardware_type copy the right image in the step folder
         if hardware_type == "nocc":
-            # log.info(f"Copying NOCC image to {step_folder_path}")
-            # path_image = os.path.join(SIMPLICITEE_NOCC_FOLDER, SIMPLICITEE_IMAGE_NAME)
-            # copy2(path_image, step_folder_path)
+            log.info(f"Copying NOCC image to {step_folder_path}")
+            path_image = os.path.join(SIMPLICITEE_NOCC_FOLDER, SIMPLICITEE_IMAGE_NAME)
+            copy2(path_image, step_folder_path)
             log.info(f"Copying OVMF files to {step_folder_path}")
             path_ovmf_code = os.path.join(SIMPLICITEE_NOCC_FOLDER, SIMPLICITEE_OVMF_NAME)
             copy2(path_ovmf_code, step_folder_path)            
@@ -68,9 +68,9 @@ def init(ssh_config_path, host_name, home_folder, hardware_type, hypervisor="/us
             if not hardware_opts.get("cpu_family"):
                 log.error("For SNP hardware type, 'cpu_family' must be provided in hardware_opts.")
                 return timestamp
-            # log.info(f"Copying SNP image to {step_folder_path}")
-            # path_image = os.path.join(SIMPLICITEE_SNP_FOLDER, SIMPLICITEE_IMAGE_NAME)
-            # copy2(path_image, step_folder_path)
+            log.info(f"Copying SNP image to {step_folder_path}")
+            path_image = os.path.join(SIMPLICITEE_SNP_FOLDER, SIMPLICITEE_IMAGE_NAME)
+            copy2(path_image, step_folder_path)
             log.info(f"Copying OVMF files to {step_folder_path}")
             path_ovmf_code = os.path.join(SIMPLICITEE_SNP_FOLDER, SIMPLICITEE_OVMF_NAME)
             copy2(path_ovmf_code, step_folder_path)
@@ -78,9 +78,9 @@ def init(ssh_config_path, host_name, home_folder, hardware_type, hypervisor="/us
             log.info(f"Copying TDX image to {step_folder_path}")
             path_image = os.path.join(SIMPLICITEE_TDX_FOLDER, SIMPLICITEE_IMAGE_NAME)
             copy2(path_image, step_folder_path)
-            # log.info(f"Copying OVMF files to {step_folder_path}")
-            # path_ovmf_code = os.path.join(SIMPLICITEE_TDX_FOLDER, SIMPLICITEE_OVMF_NAME)
-            # copy2(path_ovmf_code, step_folder_path)
+            log.info(f"Copying OVMF files to {step_folder_path}")
+            path_ovmf_code = os.path.join(SIMPLICITEE_TDX_FOLDER, SIMPLICITEE_OVMF_NAME)
+            copy2(path_ovmf_code, step_folder_path)
         else:
             log.error(f"Unknown hardware type '{hardware_type}'. No image copied.")
             if os.path.exists(step_folder_path):
