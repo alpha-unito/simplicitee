@@ -96,10 +96,6 @@ bake() {
     BIND_RESOLVE_MNT=1
   fi
 
-  # Determine target kernel version
-  TARGET_KERNEL="$(sudo chroot "$MNT" bash -c 'ls /lib/modules | sort -V | tail -1')"
-  log_info "Target kernel inside chroot: $TARGET_KERNEL"
-
   # Copying aa and cdh config files in the VM
   log_info "Copying attestation config files to guest"
   sudo mkdir -p "$MNT/opt/guest-conf"

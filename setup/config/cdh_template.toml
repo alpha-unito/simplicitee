@@ -19,6 +19,6 @@ url = "http://KBS_IP:KBS_PORT"
 # `path` is where to place the file.
 # `path` must be with prefix `/run/confidential-containers/cdh`,
 # or it will be blocked by CDH.
-# [[credentials]]
-# path = "/run/confidential-containers/cdh/luks-data.txt"
-# resource_uri = "kbs:///default/keys/luks-data"
+[[credentials]]
+path = "/run/confidential-containers/cdh/luks-root-key"
+resource_uri = "kbs:///keys/snp/luks-root-key"
