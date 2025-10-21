@@ -96,7 +96,8 @@ bake() {
     BIND_RESOLVE_MNT=1
   fi
 
-  # Copying aa and cdh config files in the VM
+  # Copying aa and cdh config starting files in the VM
+  # These files will be updated during the FDE of the VM
   log_info "Copying attestation config files to guest"
   sudo mkdir -p "$MNT/opt/guest-conf"
   sudo cp "$SIMPLICITEE_AA_FILE" "$MNT/opt/guest-conf/aa.toml"
@@ -212,14 +213,6 @@ build_boot() {
   # Build the sev-snp-measure tool
   log_info "Cloning $GIT_SEVSNPMEASURE_URL repository into $SIMPLICITEE_SNP_DIR"
   git clone --branch "$SEVSNPMEASURE_VERSION" --single-branch "$GIT_SEVSNPMEASURE_URL" "$SIMPLICITEE_SNP_DIR/sev-snp-measure"
-  # cd "$TMP_BOOT_BUILD_DIR/sev-snp-measure"
-  # log_info "Building sev-snp-measure tool"
-  # python -m venv venv-snp-measure
-  # source venv-snp-measure/bin/activate
-  # pip install sev-snp-measure
-  # deactivate
-  # log_info "Copying sev-snp-measure tool to $SIMPLICITEE_SNP_DIR"
-  # cp venv-snp-measure/bin/sev-snp-measure "$SIMPLICITEE_SNP_DIR"
   # ./sev-snp-measure.py --mode snp --ovmf ../OVMF.fd --vcpus 4 --vcpu-type EPYC-v4 > measurement.txt
 }
 

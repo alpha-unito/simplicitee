@@ -2,17 +2,17 @@
 set -euo pipefail
 
 ### ---------- CONFIG ----------
-SRC_IMG="${SRC_IMG:-/home/ubuntu/.simplicitee/steps/fde_snp/image.qcow2}"
-DST_IMG="${DST_IMG:-/home/ubuntu/.simplicitee/steps/fde_snp/enc.qcow2}"
-ART_DIR="${ART_DIR:-/home/ubuntu/.simplicitee/steps/fde_snp/artifacts}"
+SRC_IMG="${SRC_IMG:-/home/ubuntu/.simplicitee/steps/fde_nocc/image.qcow2}"
+DST_IMG="${DST_IMG:-/home/ubuntu/.simplicitee/steps/fde_nocc/enc.qcow2}"
+ART_DIR="${ART_DIR:-/home/ubuntu/.simplicitee/steps/fde_nocc/artifacts}"
 NBD_SRC="${NBD_SRC:-/dev/nbd0}"
 NBD_DST="${NBD_DST:-/dev/nbd1}"
-LUKS_KEY="${LUKS_KEY:-/home/ubuntu/.simplicitee/steps/fde_snp/luks-root.key}"
+LUKS_KEY="${LUKS_KEY:-/home/ubuntu/.simplicitee/steps/fde_nocc/luks-root.key}"
 VBYTES="$(qemu-img info --output=json "$SRC_IMG" | sed -n 's/.*"virtual-size":\s*\([0-9]\+\).*/\1/p')"
 SRC_MNT="/mnt/src"
 DST_MNT="/mnt/dst"
 
-KBS_RESOURCE="${KBS_RESOURCE:-keys/snp/luks-root-key}"
+KBS_RESOURCE="${KBS_RESOURCE:-keys/nocc/luks-root-key}"
 LUKS_KEY_PATH="/run/confidential-containers/cdh/luks-root-key"
 ### ----------------------------
 
@@ -28,6 +28,7 @@ cleanup() {
   set +e
   echo "[*] Cleanup…"
   mountpoint -q "$SRC_MNT/boot/efi" && umount -R "$SRC_MNT/boot/efi"
+  mountpoint -q "$SRC_MNT/boot"     && umount -R "$SRC_MNT/boot"
   mountpoint -q "$SRC_MNT"          && umount -R "$SRC_MNT"
   mountpoint -q "$DST_MNT/boot/efi" && umount -R "$DST_MNT/boot/efi"
   mountpoint -q "$DST_MNT/dev"      && umount -R "$DST_MNT/dev"
@@ -38,7 +39,13 @@ cleanup() {
   cryptsetup status luksroot >/dev/null 2>&1 && cryptsetup close luksroot
   qemu-nbd -d "$NBD_SRC" >/dev/null 2>&1 || true
   qemu-nbd -d "$NBD_DST" >/dev/null 2>&1 || true
-  rm -rf /mnt/src /mnt/dst
+  # Only remove directories if they are not mountpoints
+  if [[ -d /mnt/src ]] && ! mountpoint -q /mnt/src; then
+    rm -rf /mnt/src 2>/dev/null || true
+  fi
+  if [[ -d /mnt/dst ]] && ! mountpoint -q /mnt/dst; then
+    rm -rf /mnt/dst 2>/dev/null || true
+  fi
 }
 trap cleanup EXIT
 
@@ -56,8 +63,36 @@ SRC_ESP="$(awk '$0 ~ /EFI System/ {print $1; exit}' <<<"$fd_src")"
 mkdir -p "$SRC_MNT"
 mount -o ro "$SRC_ROOT" "$SRC_MNT"
 if [[ -n "${SRC_ESP:-}" ]]; then
-  mkdir -p "$SRC_MNT/boot/efi"
+  if [[ ! -d "$SRC_MNT/boot/efi" ]]; then
+    mount -o remount,rw "$SRC_MNT"
+    mkdir -p "$SRC_MNT/boot/efi"
+    mount -o remount,ro "$SRC_MNT"
+  fi
   mount -o ro "$SRC_ESP" "$SRC_MNT/boot/efi" || true
+fi
+
+# Mount source /boot if it exists as a separate partition
+if [[ -f "$SRC_MNT/etc/fstab" ]]; then
+  src_boot_spec="$(awk '$1 !~ /^#/ && $2=="/boot" {print $1; exit}' "$SRC_MNT/etc/fstab" || true)"
+  if [[ -n "$src_boot_spec" ]]; then
+    case "$src_boot_spec" in
+      UUID=*)
+        boot_uuid="${src_boot_spec#UUID=}"
+        SRC_BOOT="$(blkid -l -t UUID="$boot_uuid" -o device | head -n1)"
+        ;;
+      LABEL=*)
+        boot_label="${src_boot_spec#LABEL=}"
+        SRC_BOOT="$(blkid -l -t LABEL="$boot_label" -o device | head -n1)"
+        ;;
+      /dev/*)
+        SRC_BOOT="$src_boot_spec"
+        ;;
+    esac
+    if [[ -b "$SRC_BOOT" ]]; then
+      mkdir -p "$SRC_MNT/boot"
+      mount -o ro "$SRC_BOOT" "$SRC_MNT/boot"
+    fi
+  fi
 fi
 
 # Sanity: AA + CDH must exist; we DO NOT write to /mnt/src
@@ -118,6 +153,8 @@ fi
 
 echo "[6/8] Write crypttab/fstab in DEST and add initramfs hook + local-top (DEST only)…"
 LUUID="$(cryptsetup luksUUID "$DST_CRYPT")"
+# print LUKS UUID
+echo "[*] LUKS UUID: $LUUID"
 ROOT_UUID="$(blkid -s UUID -o value /dev/mapper/luksroot)"
 ESP_UUID="$(blkid -s UUID -o value "$DST_ESP")"
 cat > "$DST_MNT/etc/crypttab" <<EOF
@@ -148,7 +185,7 @@ fi
 # Modules to include
 cat >> /etc/initramfs-tools/modules <<'EOF'
 # AMD SEV-SNP guest device
-sev-guest
+# sev-guest
 # Block + SCSI for virtio-scsi root
 virtio_pci
 virtio_scsi
@@ -213,7 +250,6 @@ case "\$1" in prereqs) prereqs; exit 0;; esac
 
 # Bring up DHCP (needs klibc-utils)
 command -v ipconfig >/dev/null 2>&1 && ipconfig -t 25 || true
-ipconfig -c dhcp enp0s2
 # Dynamically discover interfaces at runtime (not build time!)
 for iface in /sys/class/net/*; do
   [ -e "\$iface" ] || continue
@@ -233,6 +269,8 @@ TIMEOUT=60
 if [ -x /usr/local/bin/attestation-agent ]; then
   /usr/local/bin/attestation-agent --config-file "\$AA_CFG" &
 fi
+# wait a bit for AA to start
+sleep 3
 if [ -x /usr/local/bin/confidential-data-hub ]; then
   /usr/local/bin/confidential-data-hub -c "\$CDH_CFG" >>"\$LOG" 2>&1 &
 fi
@@ -253,13 +291,18 @@ EOF_TOP
 sed -i "s|__LUKS_KEY_PATH__|$LUKS_KEY_PATH|g" /etc/initramfs-tools/scripts/local-top/20-kbs-luks
 chmod +x /etc/initramfs-tools/scripts/local-top/20-kbs-luks
 
-# Build FINAL initramfs (bound to this system; has correct crypttab)
-KVER_DST="\$(ls /lib/modules | sort -V | tail -1)"
-mkinitramfs -o /initramfs.cpio.gz "\$KVER_DST"
-echo "\$KVER_DST" > /kernel.version
+KVER="\$(ls /lib/modules | sort -V | tail -1)"
+sed -i 's/^#\?COMPRESS=.*/COMPRESS=none/' /etc/initramfs-tools/initramfs.conf
+update-initramfs -c -k "\$KVER"
+cp "/boot/initrd.img-\$KVER" /initramfs.cpio.gz
+echo "\$KVER" > /kernel.version
 CH
 
 KVER_DST="$(cat "$DST_MNT/kernel.version")"
+
+# print ls of $DST_MNT/boot
+echo "[*] Listing $DST_MNT/boot contents:"
+ls -l "$DST_MNT/boot"
 
 # Copy kernel from DEST (safer match) and final initramfs
 cp "$DST_MNT/boot/vmlinuz-$KVER_DST" "$ART_DIR/vmlinuz-$KVER_DST"

@@ -111,6 +111,10 @@ bake() {
 # Update and install kernel
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
+apt-get --reinstall install -y linux-image-$(ls /lib/modules | sort -V | tail -1) \
+                              linux-modules-$(ls /lib/modules | sort -V | tail -1) \
+                              linux-modules-extra-$(ls /lib/modules | sort -V | tail -1)
+update-initramfs -u -k $(ls /lib/modules | sort -V | tail -1)
 
 apt-get install -y --no-install-recommends \
   ca-certificates curl git build-essential pkg-config libssl-dev cmake clang llvm \

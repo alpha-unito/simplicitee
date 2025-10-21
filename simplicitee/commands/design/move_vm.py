@@ -7,7 +7,6 @@ from simplicitee import *
 from simplicitee.utils import get_logger
 log = get_logger('simplicitee', level=logging.INFO)
 
-# TODO: uncomment
 async def move_vm(step_name, copy_tool="scp"):
     # check if the step folder and configuration file exist
     step_folder_path = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name)

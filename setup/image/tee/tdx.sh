@@ -127,7 +127,8 @@ bake() {
   TARGET_KERNEL="$(sudo chroot "$MNT" bash -c 'ls /lib/modules | sort -V | tail -1')"
   log_info "Target kernel inside chroot: $TARGET_KERNEL"
 
-  # Copying aa and cdh config files in the VM
+  # Copying aa and cdh config starting files in the VM
+  # These files will be updated during the FDE of the VM
   log_info "Copying attestation config files to guest"
   sudo mkdir -p "$MNT/opt/guest-conf"
   sudo cp "$SIMPLICITEE_AA_FILE" "$MNT/opt/guest-conf/aa.toml"
@@ -138,6 +139,11 @@ bake() {
 # Install dependencies
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
+apt-get --reinstall install -y linux-image-$(ls /lib/modules | sort -V | tail -1) \
+                              linux-modules-$(ls /lib/modules | sort -V | tail -1) \
+                              linux-modules-extra-$(ls /lib/modules | sort -V | tail -1)
+update-initramfs -u -k $(ls /lib/modules | sort -V | tail -1)
+
 apt-get install -y --no-install-recommends \
   ca-certificates curl git build-essential pkg-config libssl-dev cmake clang llvm \
   cryptsetup libbz2-dev zlib1g-dev musl-tools protobuf-compiler
@@ -191,9 +197,9 @@ systemctl daemon-reload
 systemctl enable attestation-agent
 
 # Update and install kernel
-git clone https://github.com/canonical/tdx.git && cd tdx
-git checkout 3.3
-TDX_SETUP_ATTESTATION=1 ./setup-tdx-guest.sh
+# git clone https://github.com/canonical/tdx.git && cd tdx
+# git checkout 3.3
+# TDX_SETUP_ATTESTATION=1 ./setup-tdx-guest.sh
 CHROOT
 
   log_info "Baked guest into $OUT"

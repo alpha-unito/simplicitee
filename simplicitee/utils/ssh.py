@@ -100,8 +100,8 @@ def create_copy_remote_command(ssh_config_path, ssh_config_host, local_path, rem
 
     # Prefer rsync when requested
     if tool == "rsync":
-        # rsync -az -e "ssh ..." local target
-        cmd = ["rsync", "-az"]
+        # rsync -azP -e "ssh ..." local target
+        cmd = ["rsync", "-azP"]
         # Build ssh command string for -e
         ssh_parts = ["ssh"] + _ssh_opts_list()
         # If using a jump to reach a VM, add -J <jump>
