@@ -1,5 +1,6 @@
 import os
 import asyncio
+import subprocess
 
 from simplicitee import *
 from simplicitee.utils.configuration_file import *
@@ -229,6 +230,69 @@ def decode_output(stdout, stderr, returncode, logger=None, success_msg=None, fai
             if failure_default_msg:
                 logger.error(failure_default_msg)
         return combined, returncode
+
+
+def execute_local_command(command, logger=None, check=True, capture_output=True):
+    """
+    Execute a local shell command synchronously.
+
+    Args:
+        command (list or str): Command to execute. If list, passed to subprocess.run directly.
+                               If str, executed through shell.
+        logger: Optional logger instance for logging output.
+        check (bool): If True, raise CalledProcessError on non-zero exit.
+        capture_output (bool): If True, capture stdout and stderr.
+
+    Returns:
+        subprocess.CompletedProcess: The completed process with returncode, stdout, stderr.
+
+    Raises:
+        subprocess.CalledProcessError: If check=True and command fails.
+    """
+    if isinstance(command, str):
+        result = subprocess.run(
+            command,
+            shell=True,
+            capture_output=capture_output,
+            text=False
+        )
+    else:
+        result = subprocess.run(
+            command,
+            capture_output=capture_output,
+            text=False
+        )
+    
+    if logger and capture_output:
+        if result.returncode == 0:
+            if result.stdout:
+                try:
+                    logger.debug(result.stdout.decode())
+                except UnicodeDecodeError:
+                    # Binary data - just log that we got output
+                    logger.debug(f"<binary output: {len(result.stdout)} bytes>")
+        else:
+            if result.stdout:
+                try:
+                    logger.error(f"STDOUT: {result.stdout.decode()}")
+                except UnicodeDecodeError:
+                    logger.error(f"STDOUT: <binary output: {len(result.stdout)} bytes>")
+            if result.stderr:
+                try:
+                    logger.error(f"STDERR: {result.stderr.decode()}")
+                except UnicodeDecodeError:
+                    logger.error(f"STDERR: <binary output: {len(result.stderr)} bytes>")
+    
+    if check and result.returncode != 0:
+        raise subprocess.CalledProcessError(
+            result.returncode,
+            command,
+            output=result.stdout,
+            stderr=result.stderr
+        )
+    
+    return result
+
 
 
 

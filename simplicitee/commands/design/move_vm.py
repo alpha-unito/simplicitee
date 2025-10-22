@@ -7,7 +7,11 @@ from simplicitee import *
 from simplicitee.utils import get_logger
 log = get_logger('simplicitee', level=logging.INFO)
 
-async def move_vm(step_name, copy_tool="scp"):
+async def move_vm(step_name, copy_tool="scp", plain_image=True, enc_image=False):
+    if not plain_image and not enc_image:
+        log.error("At least one of plain_image or enc_image must be moved.")
+        return
+    
     # check if the step folder and configuration file exist
     step_folder_path = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name)
     if not os.path.exists(step_folder_path):
@@ -21,13 +25,17 @@ async def move_vm(step_name, copy_tool="scp"):
 
     image_file_path = os.path.join(step_folder_path, SIMPLICITEE_IMAGE_NAME)
     ovmf_file_path = os.path.join(step_folder_path, SIMPLICITEE_OVMF_NAME)
+    enc_image_file_path = os.path.join(step_folder_path, SIMPLICITEE_ENC_IMAGE_NAME)
+    enc_kernel_path = os.path.join(step_folder_path, SIMPLICITEE_DIRECT_KERNEL)
+    enc_initrd_path = os.path.join(step_folder_path, SIMPLICITEE_DIRECT_INITRD)
     remote_step_folder = os.path.join(cfg.remote_config.remote_home, step_name)
     remote_step_image = os.path.join(remote_step_folder, SIMPLICITEE_IMAGE_NAME)
     remote_step_ovmf = os.path.join(remote_step_folder, SIMPLICITEE_OVMF_NAME)
+    remote_step_enc_image = os.path.join(remote_step_folder, SIMPLICITEE_ENC_IMAGE_NAME)
+    remote_step_enc_kernel = os.path.join(remote_step_folder, SIMPLICITEE_DIRECT_KERNEL)
+    remote_step_enc_initrd = os.path.join(remote_step_folder, SIMPLICITEE_DIRECT_INITRD)
 
-    if not os.path.exists(image_file_path):
-        log.error(f"Image file does not exist: {image_file_path}")
-        return
+    # check if the OVMF file exists
     if not os.path.exists(ovmf_file_path):
         log.error(f"OVMF file does not exist: {ovmf_file_path}")
         return
@@ -41,23 +49,10 @@ async def move_vm(step_name, copy_tool="scp"):
     out = decode_output(stdout, stderr, returncode, logger=log, success_msg="Remote directory created successfully.", failure_default_msg="Unknown error during remote directory creation.")
     if out[1]: return
 
-    # copy the image file to the remote location
-    log.info(f"Copying image file to the remote location: {remote_step_image}")
-    copy_command = create_copy_remote_command(cfg.remote_config.ssh_config_path, cfg.remote_config.ssh_hostname, image_file_path, remote_step_image, copy_tool=copy_tool, vm_user_ip=(None, None), test=False)
-    print(copy_command)
-    process = await execute_command(copy_command, stdin=False)
-    stdout, stderr = await process.communicate()
-    if copy_tool == "scp":
-        returncode = decode_ssh_returncode(copy_command, process.returncode)
-    else:
-        returncode = process.returncode
-    out = decode_output(stdout, stderr, returncode, logger=log, success_msg=f"Image file copied successfully in {remote_step_image}.", failure_default_msg="Unknown error during remote directory creation.")
-    if out[1]: return
-
-    # copy the ovmf file to the remote location
+    # in any case move the OVMF file
     log.info(f"Copying OVMF file to the remote location: {remote_step_ovmf}")
     copy_command = create_copy_remote_command(cfg.remote_config.ssh_config_path, cfg.remote_config.ssh_hostname, ovmf_file_path, remote_step_ovmf, copy_tool=copy_tool, vm_user_ip=(None, None), test=False)
-    print(copy_command)
+    log.info(copy_command)
     process = await execute_command(copy_command, stdin=False)
     stdout, stderr = await process.communicate()
     if copy_tool == "scp":
@@ -66,3 +61,75 @@ async def move_vm(step_name, copy_tool="scp"):
         returncode = process.returncode
     out = decode_output(stdout, stderr, returncode, logger=log, success_msg=f"OVMF file copied successfully in {remote_step_ovmf}.", failure_default_msg="Unknown error during remote directory creation.")
     if out[1]: return
+
+    # if plain_image is True, move the plain image
+    if plain_image:
+         # check if the image file exists
+        if not os.path.exists(image_file_path):
+            log.error(f"Image file does not exist: {image_file_path}")
+            return
+        
+        # copy the image file to the remote location
+        log.info(f"Copying image file to the remote location: {remote_step_image}")
+        copy_command = create_copy_remote_command(cfg.remote_config.ssh_config_path, cfg.remote_config.ssh_hostname, image_file_path, remote_step_image, copy_tool=copy_tool, vm_user_ip=(None, None), test=False)
+        log.info(copy_command)
+        process = await execute_command(copy_command, stdin=False)
+        stdout, stderr = await process.communicate()
+        if copy_tool == "scp":
+            returncode = decode_ssh_returncode(copy_command, process.returncode)
+        else:
+            returncode = process.returncode
+        out = decode_output(stdout, stderr, returncode, logger=log, success_msg=f"Image file copied successfully in {remote_step_image}.", failure_default_msg="Unknown error during remote directory creation.")
+        if out[1]: return
+
+    # if enc_image is True, move the encrypted image, kernel and initrd
+    if enc_image:
+        # check if the encrypted image file exists
+        if not os.path.exists(enc_image_file_path):
+            log.error(f"Encrypted image file does not exist: {enc_image_file_path}")
+            return
+        if not os.path.exists(enc_kernel_path):
+            log.error(f"Kernel file for direct boot does not exist: {enc_kernel_path}")
+            return
+        if not os.path.exists(enc_initrd_path):
+            log.error(f"initrd file  for direct boot does not exist: {enc_initrd_path}")
+            return    
+        
+        # copy the encrypted image file to the remote location
+        log.info(f"Copying encrypted image file to the remote location: {remote_step_enc_image}")
+        copy_command = create_copy_remote_command(cfg.remote_config.ssh_config_path, cfg.remote_config.ssh_hostname, enc_image_file_path, remote_step_enc_image, copy_tool=copy_tool, vm_user_ip=(None, None), test=False)
+        log.info(copy_command)
+        process = await execute_command(copy_command, stdin=False)
+        stdout, stderr = await process.communicate()
+        if copy_tool == "scp":
+            returncode = decode_ssh_returncode(copy_command, process.returncode)
+        else:
+            returncode = process.returncode
+        out = decode_output(stdout, stderr, returncode, logger=log, success_msg=f"Encrypted image file copied successfully in {remote_step_enc_image}.", failure_default_msg="Unknown error during remote directory creation.")
+        if out[1]: return
+
+        # copy the encrypted kernel file to the remote location
+        log.info(f"Copying encrypted kernel file to the remote location: {remote_step_enc_kernel}")
+        copy_command = create_copy_remote_command(cfg.remote_config.ssh_config_path, cfg.remote_config.ssh_hostname, enc_kernel_path, remote_step_enc_kernel, copy_tool=copy_tool, vm_user_ip=(None, None), test=False)
+        log.info(copy_command)
+        process = await execute_command(copy_command, stdin=False)
+        stdout, stderr = await process.communicate()
+        if copy_tool == "scp":
+            returncode = decode_ssh_returncode(copy_command, process.returncode)
+        else:
+            returncode = process.returncode
+        out = decode_output(stdout, stderr, returncode, logger=log, success_msg=f"Encrypted kernel file copied successfully in {remote_step_enc_kernel}.", failure_default_msg="Unknown error during remote directory creation.")
+        if out[1]: return
+
+        # copy the encrypted initrd file to the remote location
+        log.info(f"Copying encrypted initrd file to the remote location: {remote_step_enc_initrd}")
+        copy_command = create_copy_remote_command(cfg.remote_config.ssh_config_path, cfg.remote_config.ssh_hostname, enc_initrd_path, remote_step_enc_initrd, copy_tool=copy_tool, vm_user_ip=(None, None), test=False)
+        log.info(copy_command)
+        process = await execute_command(copy_command, stdin=False)
+        stdout, stderr = await process.communicate()
+        if copy_tool == "scp":
+            returncode = decode_ssh_returncode(copy_command, process.returncode)
+        else:
+            returncode = process.returncode
+        out = decode_output(stdout, stderr, returncode, logger=log, success_msg=f"Encrypted initrd file copied successfully in {remote_step_enc_initrd}.", failure_default_msg="Unknown error during remote directory creation.")
+        if out[1]: return

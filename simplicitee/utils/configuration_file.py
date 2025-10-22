@@ -68,6 +68,7 @@ class Runtime(BaseModel):
     ip_address: str
     mac_address: str
     username: str
+    luksUUID: Optional[str] = None
 
 # Hardware-specific sections (add fields as you need)
 class NoCCConfig(BaseModel):

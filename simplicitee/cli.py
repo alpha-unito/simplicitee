@@ -3,7 +3,7 @@ import sys
 import asyncio
 from simplicitee.commands.design.init import init as init_command
 from simplicitee.commands.design.prepare_image import prepare_image as prepare_image_command
-from simplicitee.commands.encrypt_vm import encrypt_vm as encrypt_vm_command
+from simplicitee.commands.design.encrypt_image import encrypt_image as encrypt_image_command
 from simplicitee.commands.design.move_vm import move_vm as move_vm_command
 from simplicitee.commands.runtime.start import deploy_vm as deploy_vm_command
 from simplicitee.commands.runtime.stop import teardown_vm as teardown_vm_command
@@ -44,25 +44,6 @@ def init(ssh_config_path, host_name, home_folder, hardware_type, hypervisor, ste
         hardware_opts["cpu_family"] = cpu_family
     init_command(ssh_config_path, host_name, home_folder, hardware_type, hypervisor, step_name, hardware_opts=hardware_opts)
 
-# @stee.command()
-# @click.option('--step_name', required=True, help="Step name.")
-# @click.option('--default', is_flag=True, help="Use default configuration without user prompt.")
-# def fetch_available_configuration(step_name, default=False):
-#     """
-#     Fetch available configuration information.
-#     """
-#     fetch_available_configuration_command(step_name, default=default)
-
-
-# @stee.command()
-# @click.option('--step_name', required=True, help="Step name.")
-# def fetch_base_image(step_name):
-#     """
-#     Fetch base image, kernel, initramfs and OVMF for the hardware specified in step_name.
-#     """
-#     # Call the fetch_base_image function from fetch_base_image.py
-#     fetch_base_image_command(step_name)
-
 @stee.command()
 @click.option('--step_name', required=True, help="Step name.")
 @click.option('--ncpu', required=True, type=int, help="Number of CPUs to allocate for the VM.")
@@ -78,54 +59,24 @@ def prepare_image(step_name, ncpu, memory, hostname, username, ssh_key, password
     # `ssh_key` will be a tuple when multiple=True; pass through to the command handler
     prepare_image_command(step_name, ncpu=ncpu, memory=memory, hostname=hostname, username=username, ssh_key=ssh_key, password=password)
 
-# @stee.command()
-# @click.option('--ssh_config_path', required=True, type=click.Path(exists=True), help="Path to the SSH config file.")
-# @click.option('--host_name', required=True, help="Host name.")
-# @click.option('--home_folder', required=True, help="Home folder for the SSH connection.")
-# @click.option('--suffix_step_name', default="", help="Optional step suffix name.")
-# def design_vm(ssh_config_path, host_name, home_folder, suffix_step_name):
-#     """
-#     Run all commands sequentially: init, fetch-hardware, and fetch-base-image.
-
-#     Args:
-#         ssh_config_path: Path to the SSH configuration file.
-#         host_name: Host name for the SSH connection.
-#         step_name: Step name used for configuration and hardware fetching.
-#         hardware_type: Optional hardware type to skip user prompt in fetch-base-image.
-#     """
-#     # Step 1: Initialize the configuration
-#     print("Running init command...")
-#     timestamp = init_command(ssh_config_path, host_name, home_folder, suffix_step_name)
-#     if not timestamp:
-#         print("Initialization failed. Exiting.")
-#         return
-#     step_name = timestamp + suffix_step_name
-
-#     # Step 2: Fetch available configuration
-#     print("Running fetch-available-configuration command...")
-#     fetch_available_configuration_command(step_name, default=True)
-
-#     # Step 3: Fetch base image
-#     print("Running fetch-base-image command...")
-#     fetch_base_image_command(step_name)
-
 @stee.command()
 @click.option('--step_name', required=True, help="Step name.")
-@click.option('--luks_password', required=True, help="LUKS password for encryption.")
-def encrypt_vm(step_name, luks_password):
+def encrypt_image(step_name):
     """
     Encrypt a VM image.
     """
-    encrypt_vm_command(step_name, luks_password)
+    encrypt_image_command(step_name)
 
 @stee.command()
 @click.option('--step_name', required=True, help="Step name.")
 @click.option('--copy_tool', default="scp", help="Tool to use for copying files. Can be 'scp' or 'rsync'. Default is 'scp'.")
-def move_vm(step_name, copy_tool="scp"):
+@click.option('--plain_image', default=True, is_flag=True, help="Whether to move the plain image.")
+@click.option('--enc_image', default=False, is_flag=True, help="Whether to move the encrypted image and associated files.")
+def move_vm(step_name, copy_tool="scp", plain_image=True, enc_image=False):
     """
     Move the VM image on the remote machine.
     """
-    asyncio.run(move_vm_command(step_name, copy_tool=copy_tool))
+    asyncio.run(move_vm_command(step_name, copy_tool=copy_tool, plain_image=plain_image, enc_image=enc_image))
 
 @stee.command(name='start')
 @click.argument('step_name', required=True)
@@ -133,11 +84,12 @@ def move_vm(step_name, copy_tool="scp"):
 @click.option('--memory', required=True, type=int, help="Amount of memory to allocate for the VM in bytes.")
 @click.option('--ip_address', required=True, help="Static IP address to assign to the VM.")
 @click.option('--mac_address', required=True, help="MAC address to assign to the VM.")
-def deploy_vm(step_name, vcpu, memory, ip_address, mac_address):
+@click.option('--fde', default=False, is_flag=True, help="Whether the image is encrypted.")
+def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde=False):
     """
     Deploy a VM image.
     """
-    asyncio.run(deploy_vm_command(step_name, vcpu, memory, ip_address, mac_address))
+    asyncio.run(deploy_vm_command(step_name, vcpu, memory, ip_address, mac_address, fde=fde))
 
 @stee.command(name='stop')
 @click.argument('step_name', required=True)
