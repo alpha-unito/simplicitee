@@ -85,7 +85,7 @@ class EncryptionCleanup:
             pass
 
 
-def encrypt_image(step_name):
+def encrypt_image(step_name, integrity=False):
     """
     Encrypt a VM image using LUKS full-disk encryption.
     
@@ -291,13 +291,23 @@ def encrypt_image(step_name):
         # ========== Step 3: Generate LUKS key ==========
         log.info("[3/8] Generate LUKS key")
         with open(LUKS_KEY, 'wb') as f:
-            result = execute_local_command(["head", "-c", "128", "/dev/urandom"], 
+            result = execute_local_command(["head", "-c", "32", "/dev/urandom"], 
                                          logger=log, capture_output=True)
             f.write(result.stdout)
         os.chmod(LUKS_KEY, 0o600)
         
         # ========== Step 4: LUKS format and open ==========
         log.info("[4/8] LUKS format + open destination root, mkfs")
+
+        # if integrity is enabled, add integrity options
+        luks_cmd = [
+            "cryptsetup", "luksFormat", "--type", "luks2",
+            "--cipher", "aes-xts-plain64", "--key-size", "256",
+            "--batch-mode"
+        ]
+        if integrity:
+            luks_cmd.extend(["--integrity", "hmac-sha256"])
+            log.info("Integrity protection enabled (hmac-sha256)")
         execute_local_command([
             "cryptsetup", "luksFormat", "--type", "luks2",
             "--cipher", "aes-xts-plain64", "--key-size", "512",
@@ -438,12 +448,12 @@ if [ -f /etc/fstab ]; then
 fi
 [ -f /opt/guest-conf/aa.toml  ] && {{ mkdir -p "${{DESTDIR}}/opt/guest-conf"; cp /opt/guest-conf/aa.toml  "${{DESTDIR}}/opt/guest-conf/"; }}
 if [ -f /opt/guest-conf/cdh.toml ]; then
-  mkdir -p "${{DESTDIR}}/opt/guest-conf"
-  cp /opt/guest-conf/cdh.toml "${{DESTDIR}}/opt/guest-conf/"
-  echo "" >> "${{DESTDIR}}/opt/guest-conf/cdh.toml"
-  echo "[[credentials]]" >> "${{DESTDIR}}/opt/guest-conf/cdh.toml"
-  echo "path = \\"{SIMPLICITEE_ROOT_LUKS_KEY_PATH}\\"" >> "${{DESTDIR}}/opt/guest-conf/cdh.toml"
-  echo "resource_uri = \\"kbs:///{KBS_RESOURCE}\\"" >> "${{DESTDIR}}/opt/guest-conf/cdh.toml"
+    mkdir -p "${{DESTDIR}}/opt/guest-conf"
+    cp /opt/guest-conf/cdh.toml "${{DESTDIR}}/opt/guest-conf/"
+    echo "" >> "${{DESTDIR}}/opt/guest-conf/cdh.toml"
+    echo "[[credentials]]" >> "${{DESTDIR}}/opt/guest-conf/cdh.toml"
+    echo "path = \\"{SIMPLICITEE_ROOT_LUKS_KEY_PATH}\\"" >> "${{DESTDIR}}/opt/guest-conf/cdh.toml"
+    echo "resource_uri = \\"kbs:///{KBS_RESOURCE}\\"" >> "${{DESTDIR}}/opt/guest-conf/cdh.toml"
 fi
 EOF_HOOK
 chmod +x /etc/initramfs-tools/hooks/cc-aa-cdh
@@ -472,7 +482,7 @@ KEY_PATH="{SIMPLICITEE_ROOT_LUKS_KEY_PATH}"
 AA_CFG="/opt/guest-conf/aa.toml"
 CDH_CFG="/opt/guest-conf/cdh.toml"
 LOG="/run/cdh-key.log"
-MIN_BYTES=128
+MIN_BYTES=32
 TIMEOUT=60
 
 if [ -x /usr/local/bin/attestation-agent ]; then
@@ -502,7 +512,7 @@ chmod +x /etc/initramfs-tools/scripts/local-top/20-kbs-luks
 KVER="$(ls /lib/modules | sort -V | tail -1)"
 sed -i 's/^#\\?COMPRESS=.*/COMPRESS=none/' /etc/initramfs-tools/initramfs.conf
 update-initramfs -c -k "$KVER"
-cp "/boot/initrd.img-$KVER" /initramfs.cpio.gz
+cp "/boot/initrd.img-$KVER" /initramfs.cpio
 echo "$KVER" > /kernel.version
 """
         
@@ -528,9 +538,9 @@ echo "$KVER" > /kernel.version
         log.info("[7/8] Copying kernel and initramfs artifacts")
         
         kernel_src = f"{DST_MNT}/boot/vmlinuz-{KVER_DST}"
-        kernel_dst = os.path.join(steps_folder, step_name, SIMPLICITEE_DIRECT_KERNEL)
-        initramfs_src = f"{DST_MNT}/initramfs.cpio.gz"
-        initramfs_dst = os.path.join(steps_folder, step_name, SIMPLICITEE_DIRECT_INITRD)
+        kernel_dst = os.path.join(steps_folder, step_name, SIMPLICITEE_ENC_DIRECT_KERNEL)
+        initramfs_src = f"{DST_MNT}/initramfs.cpio"
+        initramfs_dst = os.path.join(steps_folder, step_name, SIMPLICITEE_ENC_DIRECT_INITRD)
 
         # chmod 644 for kernel and initramfs
         os.chmod(kernel_src, 0o644)
@@ -563,9 +573,6 @@ echo "$KVER" > /kernel.version
 
         # update the configuration file luksUUID field
         log.info("Updating configuration file with LUKS UUID")
-        conf_file_path = os.path.join(steps_folder, step_name, SIMPLICITEE_STEP_CONF_FILENAME)
-        mgr = ConfigManager(conf_file_path)
-        cfg = mgr.load()
-        cfg = mgr.update("runtime.luksUUID", LUUID)
+        cfg = mgr.update("vm.luksUUID", LUUID)
 
     log.info("Cleanup completed successfully")

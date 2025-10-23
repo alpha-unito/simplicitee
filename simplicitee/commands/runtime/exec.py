@@ -33,7 +33,7 @@ async def execute_on_vm(step_name, command, test=True, quiet=False, stdin=False)
     hypervisor = cfg.remote_config.remote_hypervisor
     hardware_type = cfg.remote_config.hardware_type
     vm_ip = cfg.runtime.ip_address
-    vm_username = cfg.runtime.username
+    vm_username = cfg.vm.username
 
     attempt = 0
     while attempt < MAX_ATTEMPTS:

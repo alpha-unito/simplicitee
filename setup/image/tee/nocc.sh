@@ -5,6 +5,8 @@ set -euo pipefail
 source "$(dirname -- "${BASH_SOURCE[0]}")/../../common/base.sh"
 
 OUT=${SIMPLICITEE_NOCC_DIR}/${SIMPLICITEE_IMAGE_NAME}
+KERNEL_OUT=${SIMPLICITEE_NOCC_DIR}/${SIMPLICITEE_DIRECT_KERNEL}
+INITRD_OUT=${SIMPLICITEE_NOCC_DIR}/${SIMPLICITEE_DIRECT_INITRD}
 NBD_DEV="${NBD_DEV:-/dev/nbd1}"
 
 # runtime state (initialized so `cleanup` is safe if `bake` exits early)
@@ -156,6 +158,35 @@ EOF
 systemctl daemon-reload
 systemctl enable attestation-agent
 CHROOT
+
+  # Extract kernel and initrd from the baked guest
+  log_info "Extracting kernel and initrd from guest"
+  
+  # Find the kernel in /boot
+  KERNEL_PATH=$(sudo find "$MNT/boot" -name "vmlinuz-*" -type f | sort -V | tail -1)
+  if [[ -z "$KERNEL_PATH" ]]; then
+    log_warn "Could not find kernel in $MNT/boot"
+  else
+    log_info "Found kernel: $KERNEL_PATH"
+    sudo cp "$KERNEL_PATH" "$KERNEL_OUT"
+    sudo chmod 644 "$KERNEL_OUT"
+    log_info "Kernel extracted to $KERNEL_OUT"
+  fi
+  
+  # Find the initrd in /boot
+  INITRD_PATH=$(sudo find "$MNT/boot" -name "initrd.img-${TARGET_KERNEL}" -o -name "initramfs-${TARGET_KERNEL}.img" -type f | sort -V | tail -1)
+  if [[ -z "$INITRD_PATH" ]]; then
+    # Fallback: try any initrd file
+    INITRD_PATH=$(sudo find "$MNT/boot" -name "initrd.img-*" -o -name "initramfs-*.img" -type f | sort -V | tail -1)
+  fi
+  if [[ -z "$INITRD_PATH" ]]; then
+    log_warn "Could not find initrd in $MNT/boot"
+  else
+    log_info "Found initrd: $INITRD_PATH"
+    sudo cp "$INITRD_PATH" "$INITRD_OUT"
+    sudo chmod 644 "$INITRD_OUT"
+    log_info "Initrd extracted to $INITRD_OUT"
+  fi
 
   log_info "Baked guest into $OUT"
   log_info "Root partition : $ROOT_PART (FS: ${ROOT_FSTYPE:-unknown})"

@@ -63,7 +63,12 @@ def init(ssh_config_path, host_name, home_folder, hardware_type, hypervisor="/us
             copy2(path_image, step_folder_path)
             log.info(f"Copying OVMF files to {step_folder_path}")
             path_ovmf_code = os.path.join(SIMPLICITEE_NOCC_FOLDER, SIMPLICITEE_OVMF_NAME)
-            copy2(path_ovmf_code, step_folder_path)            
+            copy2(path_ovmf_code, step_folder_path)
+            log.info(f"Copying direct kernel and initrd to {step_folder_path}")
+            path_kernel = os.path.join(SIMPLICITEE_NOCC_FOLDER, SIMPLICITEE_DIRECT_KERNEL)
+            copy2(path_kernel, step_folder_path)
+            path_initrd = os.path.join(SIMPLICITEE_NOCC_FOLDER, SIMPLICITEE_DIRECT_INITRD)
+            copy2(path_initrd, step_folder_path)
         elif hardware_type == "snp":
             if not hardware_opts.get("cpu_family"):
                 log.error("For SNP hardware type, 'cpu_family' must be provided in hardware_opts.")
@@ -86,6 +91,13 @@ def init(ssh_config_path, host_name, home_folder, hardware_type, hypervisor="/us
             if os.path.exists(step_folder_path):
                 rmtree(step_folder_path)
             return timestamp
+
+        # copy cloud-init template files to the step folder
+        log.info(f"Copying cloud-init template files to {step_folder_path}")
+        project_user_data = os.path.join(PROJECT_CLOUD_INIT_TEMPLATE, "user-data")
+        copy2(project_user_data, step_folder_path)
+        project_meta_data = os.path.join(PROJECT_CLOUD_INIT_TEMPLATE, "meta-data")
+        copy2(project_meta_data, step_folder_path)
 
         log.info(f"Configuration initialized in {file_path}")
         return timestamp

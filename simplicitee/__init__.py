@@ -12,13 +12,22 @@ SIMPLICITEE_STEPS_FOLDER = os.path.join(SIMPLICITEE_FOLDER, SIMPLICITEE_STEPS_FO
 SIMPLICITEE_STEP_CONF_FILENAME = "conf.toml"
 
 SIMPLICITEE_IMAGES_FOLDER = os.path.join(SIMPLICITEE_FOLDER, "images")
-SIMPLICITEE_IMAGE_NAME = "image.qcow2"
+
 SIMPLICITEE_OVMF_NAME = "OVMF.fd"
-SIMPLICITEE_ENC_IMAGE_NAME = "enc.qcow2"
+
+SIMPLICITEE_IMAGE_NAME = "image.qcow2"
 SIMPLICITEE_DIRECT_KERNEL = "vmlinuz"
 SIMPLICITEE_DIRECT_INITRD = "initramfs.cpio"
+
+SIMPLICITEE_ENC_IMAGE_NAME = "enc.qcow2"
+SIMPLICITEE_ENC_DIRECT_KERNEL = "enc_vmlinuz"
+SIMPLICITEE_ENC_DIRECT_INITRD = "enc_initramfs.cpio"
+
+SIMPLICITEE_DATA_NAME = "data.qcow2"
 SIMPLICITEE_ROOT_LUKS_KEY = "luks-root.key"
+SIMPLICITEE_DATA_LUKS_KEY = "luks-data.key"
 SIMPLICITEE_ROOT_LUKS_KEY_PATH = os.path.join("/run/confidential-containers/cdh/", SIMPLICITEE_ROOT_LUKS_KEY)
+SIMPLICITEE_DATA_LUKS_KEY_PATH = os.path.join("/run/confidential-containers/cdh/", SIMPLICITEE_DATA_LUKS_KEY)
 
 SIMPLICITEE_NOCC_FOLDER = os.path.join(SIMPLICITEE_IMAGES_FOLDER, "nocc")
 SIMPLICITEE_SNP_FOLDER = os.path.join(SIMPLICITEE_IMAGES_FOLDER, "snp")
@@ -31,14 +40,3 @@ SIMPLICITEE_TRUSTEE_FOLDER = os.path.join(SIMPLICITEE_ATTESTATION_FOLDER, SIMPLI
 SIMPLICITEE_KBS_CLIENT = os.path.join(SIMPLICITEE_TRUSTEE_FOLDER, "target", "release", "kbs-client")
 SIMPLICITEE_AUTH_PRIVATE_KEY = os.path.join(SIMPLICITEE_TRUSTEE_FOLDER, "kbs", "config", "private.key")
 SIMPLICITEE_AUTH_PUBLIC_KEY = os.path.join(SIMPLICITEE_TRUSTEE_FOLDER, "kbs", "config", "public.key")
-
-IMAGE_FOLDER = "image/"
-
-# # Define the remote configuration folder path and configuration file name
-# CPS_STEE_FOLDER = "/etc/stee/"
-# CSP_CONFIGURATION_FILE_NAME = "available_configuration.toml"
-
-# # Define the curated catolog access information
-# CURATED_IMAGES_CONFIG_FILE = os.path.expanduser("~/.ssh/config")
-# CURATED_IMAGES_HOST_ALIAS = "santis-2.maas"
-# CURATED_IMAGES_FOLDER = "/etc/stee/catalog_images/"

@@ -13,7 +13,7 @@ Quick usage:
 
     from pathlib import Path
     from simplicitee.utils.configuration_file import (
-        ConfigManager, RemoteConfig, Attestation, Runtime
+        ConfigManager, RemoteConfig, Attestation, Runtime, VM
     )
 
     cm = ConfigManager(Path('/path/to/config.toml'))
@@ -22,7 +22,8 @@ Quick usage:
         remote_config=RemoteConfig(ssh_config_path='~/.ssh/config', ssh_hostname='host', remote_home='/home/ubuntu', remote_hypervisor='/usr/bin/qemu-system-x86_64', hardware_type='nocc'),
         attestation=Attestation(kbs_url='https://kbs', kbs_client='client', kbs_admin_key='key'),
         data_protection_conf='/etc/dataprot',
-        runtime=Runtime(vcpu=2, memory=2048, ip_address='10.0.2.5', mac_address='52:54:00:aa:bb:cc', username='ubuntu'),
+        runtime=Runtime(vcpu=2, memory=2048, ip_address='10.0.2.5', mac_address='52:54:00:aa:bb:cc'),
+        vm=VM(username='ubuntu'),
         hardware_opts={}
     )
 
@@ -62,13 +63,24 @@ class Attestation(BaseModel):
     kbs_client: str
     kbs_admin_key: str
 
+class VM(BaseModel):
+    username: str
+    luksUUID: Optional[str] = None
+    luksUUID_data: Optional[str] = None
+
+class DiskEntry(BaseModel):
+    """Represents a single disk configuration."""
+    name: str
+    mount_point: str
+    type: Literal["plain", "confidential", "integrity"]
+    key: str  # Path to the key
+    UUID: str
+
 class Runtime(BaseModel):
     vcpu: int
     memory: int
     ip_address: str
     mac_address: str
-    username: str
-    luksUUID: Optional[str] = None
 
 # Hardware-specific sections (add fields as you need)
 class NoCCConfig(BaseModel):
@@ -94,6 +106,8 @@ class Config(BaseModel):
     attestation: Attestation
     data_protection_conf: str
     runtime: Runtime
+    vm: VM
+    disks: Optional[list[DiskEntry]] = None
 
     # Optional per-type sections (only the chosen one must be present)
     nocc: Optional[NoCCConfig] = None
@@ -160,6 +174,7 @@ class ConfigManager:
         attestation: Attestation,
         data_protection_conf: str,
         runtime: Runtime,
+        vm: VM,
         hardware_opts: Dict[str, Any] | None = None,
         overwrite: bool = False,
     ) -> Config:
@@ -178,6 +193,7 @@ class ConfigManager:
             attestation=attestation,
             data_protection_conf=data_protection_conf,
             runtime=runtime,
+            vm=vm,
             **hw_sections,
         )
         self.model = cfg
@@ -192,7 +208,9 @@ class ConfigManager:
             remote_config=RemoteConfig(ssh_config_path="", ssh_hostname="", remote_home="", remote_hypervisor="", hardware_type=HARDWARE_KEYS[0]),
             attestation=Attestation(kbs_url="", kbs_client="", kbs_admin_key=""),
             data_protection_conf="",
-            runtime=Runtime(vcpu=0, memory=0, ip_address="", mac_address="", username=""),
+            runtime=Runtime(vcpu=0, memory=0, ip_address="", mac_address=""),
+            vm=VM(username=""),
+            disks=[],
             nocc=NoCCConfig(),
             snp=None,
             es=None,

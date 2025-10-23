@@ -1,0 +1,399 @@
+import logging
+import os
+import json
+import subprocess
+import tempfile
+import toml
+
+from simplicitee import *
+from simplicitee.utils.configuration_file import *
+from simplicitee.utils import get_logger
+from simplicitee.utils.ssh import execute_local_command
+
+log = get_logger('simplicitee', level=logging.INFO)
+
+
+class DataEncryptionCleanup:
+    """Context manager for cleanup operations during data encryption."""
+    
+    def __init__(self, nbd_device, mount_point, mapper_name, logger):
+        self.nbd_device = nbd_device
+        self.mount_point = mount_point
+        self.mapper_name = mapper_name
+        self.logger = logger
+    
+    def __enter__(self):
+        return self
+    
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        self.logger.info("Cleanup: unmounting and detaching devices...")
+        
+        # Unmount if mounted
+        try:
+            result = execute_local_command(["mountpoint", "-q", self.mount_point], 
+                                         check=False, capture_output=True)
+            if result.returncode == 0:  # Is mounted
+                execute_local_command(["umount", "-R", self.mount_point], 
+                                    logger=self.logger, check=False, capture_output=True)
+        except Exception:
+            pass
+        
+        # Close LUKS if needed
+        if self.mapper_name:
+            try:
+                result = execute_local_command(["cryptsetup", "status", self.mapper_name], 
+                                    check=False, capture_output=True)
+                if result.returncode == 0:
+                    execute_local_command(["cryptsetup", "luksClose", self.mapper_name], 
+                                        logger=self.logger, check=False, capture_output=True)
+            except Exception:
+                pass
+        
+        # Detach NBD
+        try:
+            execute_local_command(["qemu-nbd", "-d", self.nbd_device], 
+                                logger=self.logger, check=False, capture_output=True)
+        except Exception:
+            pass
+        
+        # Remove mount point
+        try:
+            if os.path.exists(self.mount_point):
+                result = execute_local_command(["mountpoint", "-q", self.mount_point], 
+                                              check=False, capture_output=True)
+                if result.returncode != 0:  # Not a mountpoint
+                    os.rmdir(self.mount_point)
+        except Exception:
+            pass
+
+
+def prepare_data(step_name, data_file=None):
+    """
+    Create multiple disk images with different encryption types based on specifications.
+    
+    This function:
+    1. Reads a TOML file containing disk specifications with encryption types
+    2. Creates a qcow2 image for each disk (with or without LUKS encryption)
+    3. Copies the specified files/folders into each disk image
+    4. Provisions keys to KBS for encrypted disks
+    5. Updates configuration file with disk information
+    
+    Args:
+        step_name (str): Name of the step/configuration
+        data_file (str): Path to TOML file containing disk specifications
+    
+    TOML format:
+        [[disks]]
+        name = "d1"
+        remote_mount = "/mnt/disk1"
+        files = ["/path/to/file1", "/path/to/dir"]
+        type = "integrity"  # or "plain" or "confidential"
+    
+    Returns:
+        int: 0 on success, 1 on failure
+    """
+    # Check root privileges
+    if os.geteuid() != 0:
+        log.error("This function must be run as root (sudo).")
+        return 1
+    
+    # Detect the actual user's home directory when running with sudo
+    sudo_user = os.environ.get('SUDO_USER')
+    if sudo_user:
+        import pwd
+        user_home = pwd.getpwnam(sudo_user).pw_dir
+        simplicitee_folder = os.path.join(user_home, SIMPLICITEE_FOLDER_NAME)
+        steps_folder = os.path.join(simplicitee_folder, SIMPLICITEE_STEPS_FOLDER_NAME)
+        log.info(f"Running with sudo - using {sudo_user}'s home directory: {user_home}")
+    else:
+        simplicitee_folder = SIMPLICITEE_FOLDER
+        steps_folder = SIMPLICITEE_STEPS_FOLDER
+    
+    # Verify data_file exists
+    if not data_file:
+        log.error("data_file must be provided")
+        return 1
+    
+    if not os.path.exists(data_file):
+        log.error(f"Data file does not exist: {data_file}")
+        return 1
+    
+    # Load the TOML file with disk specifications
+    log.info(f"Loading disk specifications from: {data_file}")
+    try:
+        with open(data_file, 'r') as f:
+            data_config = toml.load(f)
+        
+        if 'disks' not in data_config:
+            log.error("TOML file must contain a 'disks' array")
+            return 1
+        
+        disks_spec = data_config['disks']
+        if not disks_spec:
+            log.error("No disks specified in the configuration file")
+            return 1
+        
+        log.info(f"Found {len(disks_spec)} disk(s) to create")
+    except Exception as e:
+        log.error(f"Failed to load disk specifications: {e}")
+        return 1
+    
+    # Validate disk specifications
+    for idx, disk in enumerate(disks_spec):
+        if 'name' not in disk:
+            log.error(f"Disk #{idx} missing 'name' field")
+            return 1
+        if 'remote_mount' not in disk:
+            log.error(f"Disk '{disk.get('name')}' missing 'remote_mount' field")
+            return 1
+        if 'files' not in disk:
+            log.error(f"Disk '{disk.get('name')}' missing 'files' field")
+            return 1
+        if 'type' not in disk:
+            log.error(f"Disk '{disk.get('name')}' missing 'type' field")
+            return 1
+        if disk['type'] not in ['plain', 'confidential', 'integrity']:
+            log.error(f"Disk '{disk.get('name')}' has invalid type: {disk['type']}")
+            return 1
+        
+        # Verify all files exist
+        for file_path in disk['files']:
+            if not os.path.exists(file_path):
+                log.error(f"File or folder does not exist: {file_path}")
+                return 1
+    
+    # Define paths
+    step_folder = os.path.join(steps_folder, step_name)
+    
+    # KBS paths
+    attestation_folder = os.path.join(simplicitee_folder, SIMPLICITEE_ATTESTATION_FOLDER_NAME)
+    trustee_folder = os.path.join(attestation_folder, SIMPLICITEE_TRUSTEE_FOLDER_NAME)
+    kbs_client = os.path.join(trustee_folder, "target", "release", "kbs-client")
+    auth_private_key = os.path.join(trustee_folder, "kbs", "config", "private.key")
+    
+    # Load configuration file
+    config_file_path = os.path.join(step_folder, SIMPLICITEE_STEP_CONF_FILENAME)
+    mgr = ConfigManager(config_file_path)
+    cfg = mgr.load()
+    
+    # Ensure disks field exists
+    if cfg.disks is None:
+        # Initialize disks in the config
+        data = cfg.to_dict()
+        data['disks'] = []
+        cfg = Config.parse_obj(data)
+        mgr.model = cfg
+        mgr.save()
+    
+    # Process each disk
+    nbd_base = 2  # Start from /dev/nbd2
+    for disk_idx, disk_spec in enumerate(disks_spec):
+        disk_name = disk_spec['name']
+        remote_mount = disk_spec['remote_mount']
+        files_to_copy = disk_spec['files']
+        disk_type = disk_spec['type']
+        
+        log.info("")
+        log.info("=" * 60)
+        log.info(f"Processing disk {disk_idx + 1}/{len(disks_spec)}: {disk_name}")
+        log.info(f"  Type: {disk_type}")
+        log.info(f"  Mount point: {remote_mount}")
+        log.info(f"  Files: {len(files_to_copy)}")
+        log.info("=" * 60)
+        
+        # Calculate required size
+        log.info("Calculating required disk space...")
+        total_size = 0
+        for file_path in files_to_copy:
+            try:
+                result = execute_local_command(["du", "-sb", file_path], logger=log)
+                size = int(result.stdout.decode().split()[0])
+                total_size += size
+                log.info(f"  {file_path}: {size} bytes")
+            except Exception as e:
+                log.error(f"Failed to calculate size for {file_path}: {e}")
+                return 1
+        
+        # Add 20% overhead + 100MB for filesystem overhead
+        required_size = int(total_size * 1.2) + (100 * 1024 * 1024)
+        log.info(f"Total data size: {total_size} bytes")
+        log.info(f"Required image size (with overhead): {required_size} bytes")
+        
+        # Define disk-specific paths
+        disk_img = os.path.join(step_folder, f"{disk_name}.qcow2")
+        disk_key = os.path.join(step_folder, f"{disk_name}.key")
+        nbd_device = f"/dev/nbd{nbd_base + disk_idx}"
+        mount_point = f"/mnt/{disk_name}_enc"
+        mapper_name = f"luks_{disk_name}" if disk_type != "plain" else None
+        
+        log.info(f"Creating disk image: {disk_img}")
+        
+        with DataEncryptionCleanup(nbd_device, mount_point, mapper_name, log):
+            # Step 1: Create qcow2 image
+            log.info("[1/6] Creating qcow2 image...")
+            execute_local_command([
+                "qemu-img", "create", "-f", "qcow2", disk_img, str(required_size)
+            ], logger=log)
+            
+            # Step 2: Attach NBD device
+            log.info("[2/6] Attaching NBD device...")
+            execute_local_command(["modprobe", "nbd", "max_part=32"], logger=log, check=False)
+            execute_local_command(["qemu-nbd", "-d", nbd_device], logger=log, check=False)
+            execute_local_command(["qemu-nbd", "-c", nbd_device, disk_img], logger=log)
+            execute_local_command(["sleep", "2"], logger=log)
+
+            luks_uuid = None
+            fs_uuid = None
+            
+            if disk_type == "plain":
+                # No encryption - just create filesystem directly
+                log.info("[3/6] Creating ext4 filesystem (no encryption)...")
+                execute_local_command(["mkfs.ext4", "-L", f"{disk_name}fs", nbd_device], logger=log)
+                
+                # Get filesystem UUID
+                log.info("Reading filesystem UUID...")
+                result = execute_local_command(["blkid", "-s", "UUID", "-o", "value", nbd_device], 
+                                              logger=log, capture_output=True)
+                fs_uuid = result.stdout.decode().strip()
+                log.info(f"Filesystem UUID: {fs_uuid}")
+                
+                log.info("[4/6] Mounting filesystem...")
+                os.makedirs(mount_point, exist_ok=True)
+                execute_local_command(["mount", nbd_device, mount_point], logger=log)
+                
+            else:
+                # Encrypted disk (confidential or integrity)
+                # Step 3: Generate LUKS key (256 bits = 32 bytes)
+                log.info("[3/6] Generating LUKS key...")
+                with open(disk_key, 'wb') as f:
+                    result = execute_local_command(["head", "-c", "32", "/dev/urandom"],
+                                                 logger=log, capture_output=True)
+                    f.write(result.stdout)
+                os.chmod(disk_key, 0o600)
+                log.info(f"LUKS key generated: {disk_key}")
+                
+                # Step 4: LUKS format
+                use_integrity = (disk_type == "integrity")
+                log.info(f"[4/6] Formatting with LUKS2 (integrity={use_integrity})...")
+                luks_cmd = [
+                    "cryptsetup", "luksFormat", "--type", "luks2",
+                    "--cipher", "aes-xts-plain64", "--key-size", "256",
+                    "--batch-mode"
+                ]
+                
+                if use_integrity:
+                    luks_cmd.extend(["--integrity", "hmac-sha256"])
+                    log.info("Integrity protection enabled (hmac-sha256)")
+                
+                luks_cmd.extend([nbd_device, disk_key])
+                execute_local_command(luks_cmd, logger=log)
+                
+                # Open LUKS device
+                log.info("Opening LUKS device...")
+                execute_local_command([
+                    "cryptsetup", "open", nbd_device, mapper_name, "--key-file", disk_key
+                ], logger=log)
+                
+                # Create filesystem
+                log.info("Creating ext4 filesystem...")
+                execute_local_command(["mkfs.ext4", "-L", f"{disk_name}fs", f"/dev/mapper/{mapper_name}"], logger=log)
+                
+                # Mount
+                log.info("Mounting encrypted filesystem...")
+                os.makedirs(mount_point, exist_ok=True)
+                execute_local_command(["mount", f"/dev/mapper/{mapper_name}", mount_point], logger=log)
+                
+                # Get LUKS UUID
+                result = execute_local_command(["cryptsetup", "luksUUID", nbd_device], logger=log)
+                luks_uuid = result.stdout.decode().strip()
+                log.info(f"LUKS UUID: {luks_uuid}")
+            
+            # Step 5: Copy files
+            log.info("[5/6] Copying files...")
+            for file_path in files_to_copy:
+                basename = os.path.basename(file_path)
+                dest_path = os.path.join(mount_point, basename)
+                
+                log.info(f"Copying: {file_path} -> {dest_path}")
+                if os.path.isdir(file_path):
+                    execute_local_command([
+                        "cp", "-r", file_path, dest_path
+                    ], logger=log)
+                else:
+                    execute_local_command([
+                        "cp", file_path, dest_path
+                    ], logger=log)
+            
+            # Verify contents
+            log.info("[6/6] Verifying disk contents...")
+            result = execute_local_command(["ls", "-lah", mount_point], logger=log)
+            
+            # Unmount before cleanup
+            log.info("Unmounting filesystem...")
+            execute_local_command(["umount", mount_point], logger=log, check=False)
+            
+            if disk_type != "plain":
+                # Close LUKS
+                log.info("Closing LUKS device...")
+                execute_local_command(["cryptsetup", "luksClose", mapper_name], logger=log, check=False)
+        
+        # Provision key to KBS for encrypted disks
+        if disk_type != "plain":
+            kbs_resource = f"{step_name}/keys/{disk_name}.key"
+            log.info(f"Provisioning key to KBS: {kbs_resource}")
+            kbs_cmd = [
+                kbs_client,
+                "--url", "http://127.0.0.1:8080",
+                "config",
+                "--auth-private-key", auth_private_key,
+                "set-resource",
+                "--path", kbs_resource,
+                "--resource-file", disk_key
+            ]
+            execute_local_command(kbs_cmd, logger=log)
+        
+        # Add disk to configuration
+        log.info("Adding disk to configuration file...")
+        cfg = mgr.load()
+        
+        # Determine the UUID to store (LUKS UUID for encrypted, filesystem UUID for plain)
+        stored_uuid = luks_uuid if luks_uuid else fs_uuid
+        
+        # Create new disk entry
+        disk_entry = DiskEntry(
+            name=disk_name,
+            mount_point=remote_mount,
+            type=disk_type,
+            key=f"kbs:///{step_name}/keys/{disk_name}.key" if disk_type != "plain" else "",
+            UUID=stored_uuid if stored_uuid else ""
+        )
+        
+        # Append to disks list
+        if cfg.disks is None:
+            cfg.disks = []
+        cfg.disks.append(disk_entry)
+        
+        mgr.model = cfg
+        mgr.save()
+        
+        log.info("")
+        log.info("=" * 60)
+        log.info(f"Disk '{disk_name}' created successfully!")
+        log.info(f"  Image: {disk_img}")
+        if disk_type != "plain":
+            log.info(f"  Key: {disk_key}")
+            log.info(f"  LUKS UUID: {luks_uuid}")
+            log.info(f"  KBS resource: {kbs_resource}")
+        else:
+            log.info(f"  Filesystem UUID: {fs_uuid}")
+        log.info(f"  Type: {disk_type}")
+        log.info(f"  Files: {len(files_to_copy)}")
+        log.info("=" * 60)
+    
+    log.info("")
+    log.info("=" * 60)
+    log.info("All disks created successfully!")
+    log.info(f"Total disks: {len(disks_spec)}")
+    log.info("=" * 60)
+    
+    return 0

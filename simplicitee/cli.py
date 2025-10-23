@@ -4,7 +4,9 @@ import asyncio
 from simplicitee.commands.design.init import init as init_command
 from simplicitee.commands.design.prepare_image import prepare_image as prepare_image_command
 from simplicitee.commands.design.encrypt_image import encrypt_image as encrypt_image_command
-from simplicitee.commands.design.move_vm import move_vm as move_vm_command
+from simplicitee.commands.design.prepare_data import prepare_data as prepare_data_command
+from simplicitee.commands.design.move import move as move_command
+from simplicitee.commands.design.clean import clean as clean_command
 from simplicitee.commands.runtime.start import deploy_vm as deploy_vm_command
 from simplicitee.commands.runtime.stop import teardown_vm as teardown_vm_command
 from simplicitee.commands.runtime.exec import execute_on_vm as execute_on_vm_command
@@ -61,22 +63,42 @@ def prepare_image(step_name, ncpu, memory, hostname, username, ssh_key, password
 
 @stee.command()
 @click.option('--step_name', required=True, help="Step name.")
-def encrypt_image(step_name):
+@click.option('--data_file', required=True, type=click.Path(exists=True), help="Path to TOML file containing list of files to encrypt.")
+def prepare_data(step_name, data_file):
+    """
+    Encrypt files and folders in a LUKS2-encrypted qcow2 image.
+    """
+    prepare_data_command(step_name, data_file=data_file)
+
+@stee.command()
+@click.option('--step_name', required=True, help="Step name.")
+@click.option('--integrity', default=False, is_flag=True, help="Enable LUKS integrity protection.")
+def encrypt_image(step_name, integrity=False):
     """
     Encrypt a VM image.
     """
-    encrypt_image_command(step_name)
+    encrypt_image_command(step_name, integrity=integrity)
+
+@stee.command()
+@click.option('--step_name', required=True, help="Step name.")
+@click.option('--local', default=False, is_flag=True, help="Whether to clean the local step folder.")
+@click.option('--remote', default=True, is_flag=True, help="Whether to clean the remote step folder.")
+def clean(step_name, local=False, remote=True):
+    """
+    Clean up a VM image.
+    """
+    asyncio.run(clean_command(step_name, local=local, remote=remote))
 
 @stee.command()
 @click.option('--step_name', required=True, help="Step name.")
 @click.option('--copy_tool', default="scp", help="Tool to use for copying files. Can be 'scp' or 'rsync'. Default is 'scp'.")
-@click.option('--plain_image', default=True, is_flag=True, help="Whether to move the plain image.")
-@click.option('--enc_image', default=False, is_flag=True, help="Whether to move the encrypted image and associated files.")
-def move_vm(step_name, copy_tool="scp", plain_image=True, enc_image=False):
+@click.option('--plain_image', default=False, is_flag=True, help="Whether to move the plain image.")
+@click.option('--enc_image', default=True, is_flag=True, help="Whether to move the encrypted image and associated files.")
+def move(step_name, copy_tool="scp", plain_image=False, enc_image=True):
     """
     Move the VM image on the remote machine.
     """
-    asyncio.run(move_vm_command(step_name, copy_tool=copy_tool, plain_image=plain_image, enc_image=enc_image))
+    asyncio.run(move_command(step_name, copy_tool=copy_tool, plain_image=plain_image, enc_image=enc_image))
 
 @stee.command(name='start')
 @click.argument('step_name', required=True)
@@ -84,8 +106,8 @@ def move_vm(step_name, copy_tool="scp", plain_image=True, enc_image=False):
 @click.option('--memory', required=True, type=int, help="Amount of memory to allocate for the VM in bytes.")
 @click.option('--ip_address', required=True, help="Static IP address to assign to the VM.")
 @click.option('--mac_address', required=True, help="MAC address to assign to the VM.")
-@click.option('--fde', default=False, is_flag=True, help="Whether the image is encrypted.")
-def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde=False):
+@click.option('--fde', default=True, is_flag=True, help="Whether the image is encrypted.")
+def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde=True):
     """
     Deploy a VM image.
     """

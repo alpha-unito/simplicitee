@@ -113,17 +113,19 @@ def prepare_image(step_name, ncpu, memory, hostname, username, ssh_key, password
     if not os.path.exists(step_folder_path):
         log.error(f"Step folder does not exist: {step_folder_path}")
         return
-    # copy cloud-init template files to the step folder
-    log.info(f"Copying cloud-init template files to {step_folder_path}")
-    project_user_data = os.path.join(PROJECT_CLOUD_INIT_TEMPLATE, "user-data")
-    copy2(project_user_data, step_folder_path)
-    project_meta_data = os.path.join(PROJECT_CLOUD_INIT_TEMPLATE, "meta-data")
-    copy2(project_meta_data, step_folder_path)
 
-    # use path.join to avoid issues with missing slashes
+    # Fetch paths
     image = os.path.join(step_folder_path, SIMPLICITEE_IMAGE_NAME)
     user_data = os.path.join(step_folder_path, "user-data")
     meta_data = os.path.join(step_folder_path, "meta-data")
+
+    # Ask confirm to continue remembering that user_data can be modified
+    log.info(f"Preparing cloud-init image in step '{step_name}' with image at '{image}'")
+    log.info(f"Make sure to review and modify {user_data} file if needed before proceeding.")
+    proceed = input("Do you want to continue? (y/n): ").strip().lower()
+    if proceed != 'y':
+        log.info("Operation cancelled by user.")
+        return
 
     # Check if image exists
     if not os.path.exists(image):
@@ -191,4 +193,4 @@ def prepare_image(step_name, ncpu, memory, hostname, username, ssh_key, password
     config_file_path = os.path.join(step_folder_path, SIMPLICITEE_STEP_CONF_FILENAME)
     mgr = ConfigManager(config_file_path)
     cfg = mgr.load()
-    cfg = mgr.update("runtime.username", username)
+    cfg = mgr.update("vm.username", username)
