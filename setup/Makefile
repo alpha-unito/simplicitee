@@ -4,13 +4,13 @@
 IMAGE_URL?=https://cloud-images.ubuntu.com/plucky/current/plucky-server-cloudimg-amd64.img
 IMAGE_GB_SIZE?=30
 # nocc | sev | es | snp | tdx
-# TARGET_TEE?=snp
-# HOST_IP?=127.0.0.1
+# TARGET_TEE?=
+# HOST_IP?=
 
 # Global
 init: .init.stamp
 .init.stamp:
-	./setup.sh init "$(HOST_IP)"
+	./setup.sh init
 	@touch $@
 
 uninstall:
@@ -19,7 +19,7 @@ uninstall:
 
 # Attestation components
 att_build: init
-	./attestation.sh build
+	./attestation.sh build "$(HOST_IP)"
 
 att_start: init
 	./attestation.sh start

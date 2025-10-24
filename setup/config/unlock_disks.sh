@@ -2,8 +2,11 @@
 set -euo pipefail
 
 # Purpose: Unlock and mount all disks described by 'disk=' kernel cmdline args.
+# Format per step: step=<name>
 # Format per disk: disk=<mapper_name>:<mount_point>:<UUID>
-# - UUID: LUKS container UUID when encrypted; '0' if plain (not LUKS)
+# - UUID: LUKS container UUID when encrypted; filesystem UUID when plain.
+# - mapper_name: name for the dm-crypt mapping (for LUKS) or arbitrary name (for plain).
+# - mount_point: where to mount the unlocked/mapped disk.
 # Keys for LUKS disks will be fetched via CDH at:
 #   path = /run/confidential-containers/cdh/<mapper_name>.key
 #   resource_uri = kbs:///<step>/keys/<mapper_name>.key

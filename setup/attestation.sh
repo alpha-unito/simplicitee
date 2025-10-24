@@ -5,6 +5,11 @@ set -euo pipefail
 source "$(dirname -- "${BASH_SOURCE[0]}")/common/base.sh"
 
 TRUSTEE_VERSION="v0.14.0"
+CA_KEY="${CA_KEY:-$SIMPLICITEE_ATTESTATION_DIR/ca.key}"
+CA_CERT="${CA_CERT:-$SIMPLICITEE_ATTESTATION_DIR/ca.crt}"
+KBS_SERVER_KEY="${KBS_SERVER_KEY:-$SIMPLICITEE_ATTESTATION_DIR/kbs_server.key}"
+KBS_CSR="${KBS_CSR:-$SIMPLICITEE_ATTESTATION_DIR/kbs_server.csr}"
+KBS_SERVER_CERT="${KBS_SERVER_CERT:-$SIMPLICITEE_ATTESTATION_DIR/kbs_server.crt}"
 KBS_CLIENT="${KBS_CLIENT:-$SIMPLICITEE_TRUSTEE_DIR/target/release/kbs-client}"
 AUTH_PRIVATE_KEY="${AUTH_PRIVATE_KEY:-$SIMPLICITEE_TRUSTEE_DIR/kbs/config/private.key}"
 AUTH_PUBLIC_KEY="${AUTH_PUBLIC_KEY:-$SIMPLICITEE_TRUSTEE_DIR/kbs/config/public.pub}"
@@ -15,12 +20,15 @@ DEBUG="${DEBUG:-1}"
 
 # Cleaning function
 clean() {
-  need docker compose
-  cd "$SIMPLICITEE_TRUSTEE_DIR"
-  log_info "Removing trustee components"
-  docker compose down --rmi all
-  log_info "Removing trustee build dir %s" "$SIMPLICITEE_TRUSTEE_DIR"
-  sudo rm -rf "$SIMPLICITEE_TRUSTEE_DIR"
+  if [ -d "$SIMPLICITEE_TRUSTEE_DIR" ]; then
+    need docker compose
+    cd "$SIMPLICITEE_TRUSTEE_DIR"
+    log_info "Removing trustee components"
+    docker compose down --rmi all
+    log_info "Removing trustee build dir %s" "$SIMPLICITEE_TRUSTEE_DIR"
+    sudo rm -rf "$SIMPLICITEE_TRUSTEE_DIR"
+  fi
+  sudo rm -f "$SIMPLICITEE_ATTESTATION_DIR"/*
 }
 
 start(){
@@ -61,6 +69,30 @@ build(){
   need_root
   need openssl
   need docker compose
+
+  # in $1 we expect the IP of the host where attestation services will run
+  if [ -z "${1:-}" ]; then
+    log_error "No host IP provided for attestation services. Usage: $0 init <host-ip>"
+    exit 1
+  fi
+  HOST_IP="$1"
+
+  # copy configuration files
+  log_info "Copying configuration files to $SIMPLICITEE_ATTESTATION_DIR"
+  cp "$BASE_UNLOCK_DISKS_SCRIPT" "$SIMPLICITEE_ATTESTATION_DIR"
+  sed -e "s/AS_IP/${HOST_IP}/g" \
+  -e "s/AS_PORT/${SIMPLICITEE_AS_PORT}/g" \
+  -e "s/KBS_IP/${HOST_IP}/g" \
+  -e "s/KBS_PORT/${SIMPLICITEE_KBS_PORT}/g" \
+  "$BASE_AA_TEMPLATE" > "$SIMPLICITEE_AA_FILE"
+
+  sed -e "s|KBS_IP|$HOST_IP|g" \
+  -e "s|KBS_PORT|$SIMPLICITEE_KBS_PORT|g" \
+  "$BASE_CDH_TEMPLATE" > "$SIMPLICITEE_CDH_FILE"
+  
+  log_info "Copying $BASE_KBS_CONFIG_FILE to kbs_config.toml to $SIMPLICITEE_KBS_CONFIG_FILE"
+  cp "$BASE_KBS_CONFIG_FILE" "$SIMPLICITEE_KBS_CONFIG_FILE"
+
   # Clone trustee repo if not already present
   if [ ! -d "$SIMPLICITEE_TRUSTEE_DIR" ]; then
     git clone --branch "$TRUSTEE_VERSION" --single-branch https://github.com/confidential-containers/trustee.git "$SIMPLICITEE_TRUSTEE_DIR"
@@ -72,6 +104,56 @@ build(){
     log_info "Replacing kbs config file at %s" "$INITIAL_KBS_CONFIG_FILE"
     rm -f "$INITIAL_KBS_CONFIG_FILE"
     cp "$SIMPLICITEE_KBS_CONFIG_FILE" "$INITIAL_KBS_CONFIG_FILE"
+
+  # Generating local CA and KBS server certificates
+  log_info "Generating local root CA key for KBS"
+    openssl genrsa -out "${CA_KEY}" 4096
+    log_info "Generating local root CA certificate for KBS"
+    openssl req -x509 -new -nodes -key "${CA_KEY}" -sha256 -days 3650 -subj "/CN=Local KBS Dev CA" -out "${CA_CERT}"
+    log_info "Generating KBS server key"
+    openssl genrsa -out "${KBS_SERVER_KEY}" 2048
+  # Create OpenSSL extension file to include SANs for HOST_IP and 127.0.0.1
+  KBS_EXT_FILE="${SIMPLICITEE_ATTESTATION_DIR}/kbs_server_ext.cnf"
+  log_info "Writing OpenSSL SAN config to %s (HOST_IP=%s)" "$KBS_EXT_FILE" "$HOST_IP"
+  cat > "$KBS_EXT_FILE" <<EOF
+[ req ]
+distinguished_name = req_distinguished_name
+req_extensions = v3_req
+prompt = no
+
+[ req_distinguished_name ]
+CN = KBS Server
+
+[ v3_req ]
+basicConstraints = CA:FALSE
+keyUsage = digitalSignature, keyEncipherment
+extendedKeyUsage = serverAuth
+subjectAltName = @alt_names
+
+[ alt_names ]
+IP.1 = 127.0.0.1
+IP.2 = ${HOST_IP}
+DNS.1 = localhost
+EOF
+
+  log_info "Generating KBS server CSR with SANs (127.0.0.1 and %s)" "$HOST_IP"
+  openssl req -new -key "${KBS_SERVER_KEY}" -out "${KBS_CSR}" -config "$KBS_EXT_FILE"
+  log_info "Signing KBS server certificate with local CA (including SANs)"
+  openssl x509 -req -in "${KBS_CSR}" -CA "${CA_CERT}" -CAkey "${CA_KEY}" -CAcreateserial -out "${KBS_SERVER_CERT}" -days 3650 -sha256 -extensions v3_req -extfile "$KBS_EXT_FILE"
+
+    # Update docker-compose to use HTTPS for KBS
+    log_info "Replacing the Docker Compose template to enable HTTPS for KBS"
+    cp "$BASE_COMPOSE_TEMPLATE" "$SIMPLICITEE_TRUSTEE_DIR/docker-compose.yml"
+    log_info "Replacing paths in volumes for kbs server key and certificate in docker-compose.yml"
+    sed -i "s|LOCAL_KBS_SERVER_KEY_PATH|${KBS_SERVER_KEY}|g" "$SIMPLICITEE_TRUSTEE_DIR/docker-compose.yml"
+    sed -i "s|LOCAL_KBS_SERVER_CERT_PATH|${KBS_SERVER_CERT}|g" "$SIMPLICITEE_TRUSTEE_DIR/docker-compose.yml"
+
+  # Update aa.toml and cdh.toml to include the CA certificate (trusted root)
+  # Clients validate the KBS server cert against this root; using CA avoids pinning the leaf cert.
+  log_info "Updating Attestation Agent and Confidential Data Hub configuration files to include KBS CA certificate"
+  BODY=$(awk '/-----BEGIN CERTIFICATE-----/{f=1;next}/-----END CERTIFICATE-----/{f=0}f' "${CA_CERT}" | tr -d '\n')
+    awk -v b="$BODY" '{gsub(/KBS_CERTIFICATE_STRING/, b)}1' "$SIMPLICITEE_AA_FILE" > "$SIMPLICITEE_AA_FILE.tmp" && mv "$SIMPLICITEE_AA_FILE.tmp" "$SIMPLICITEE_AA_FILE"
+    awk -v b="$BODY" '{gsub(/KBS_CERTIFICATE_STRING/, b)}1' "$SIMPLICITEE_CDH_FILE" > "$SIMPLICITEE_CDH_FILE.tmp" && mv "$SIMPLICITEE_CDH_FILE.tmp" "$SIMPLICITEE_CDH_FILE"
   else
     log_info "trustee repository already exists at %s, if you want to re-build it run 'make clean_attestation'" "$SIMPLICITEE_TRUSTEE_DIR"
     exit 0
@@ -122,5 +204,5 @@ if [[ "${1:-}" == "clean" ]]; then
   clean
 fi
 if [[ "${1:-}" == "build" ]]; then
-  build
+  build "${2:-}"
 fi

@@ -1,12 +1,8 @@
 [http_server]
-sockets = ["0.0.0.0:8080"]
-insecure_http = true
-
-# [http_server]
-# sockets = ["0.0.0.0:4433"]
-# insecure_http = false
-# private_key = 
-# certificate = 
+sockets = ["0.0.0.0:4433"]
+insecure_http = false
+private_key = "/kbs/kbs.key"
+certificate = "/kbs/kbs.crt"
 
 [attestation_token]
 insecure_key = true

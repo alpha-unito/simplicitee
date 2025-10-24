@@ -9,13 +9,6 @@ init(){
       exit 0
     fi
 
-    # in $1 we expect the IP of the host where attestation services will run
-    if [ -z "${1:-}" ]; then
-      log_error "No host IP provided for attestation services. Usage: $0 init <host-ip>"
-      exit 1
-    fi
-    HOST_IP="$1"
-
     # create required directories
     log_info "Creating simplicitee directories at $SIMPLICITEE_HOME_DIR"
     mkdir -p "$SIMPLICITEE_HOME_DIR"
@@ -27,23 +20,6 @@ init(){
     mkdir -p "$SIMPLICITEE_ES_DIR"
     mkdir -p "$SIMPLICITEE_TDX_DIR"
     mkdir -p "$SIMPLICITEE_STEPS_DIR"
-
-    # copy configuration files
-    log_info "Copying configuration files to $SIMPLICITEE_HOME_DIR"
-    # cp "$BASE_CONFIG_DIR"* "$SIMPLICITEE_ATTESTATION_DIR"
-    sed -e "s/AS_IP/${HOST_IP}/g" \
-    -e "s/AS_PORT/${SIMPLICITEE_AS_PORT}/g" \
-    -e "s/KBS_IP/${HOST_IP}/g" \
-    -e "s/KBS_PORT/${SIMPLICITEE_KBS_PORT}/g" \
-    "$BASE_AA_TEMPLATE" > "$SIMPLICITEE_AA_FILE"
-
-    sed -e "s|KBS_IP|$HOST_IP|g" \
-    -e "s|KBS_PORT|$SIMPLICITEE_KBS_PORT|g" \
-    "$BASE_CDH_TEMPLATE" > "$SIMPLICITEE_CDH_FILE"
-    
-    log_info "Copying $BASE_KBS_CONFIG_FILE to kbs_config.toml to $SIMPLICITEE_KBS_CONFIG_FILE"
-    cp "$BASE_KBS_CONFIG_FILE" "$SIMPLICITEE_KBS_CONFIG_FILE"
-
     log_info "SimpliciTEE setup completed"
 }
 
