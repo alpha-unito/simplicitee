@@ -5,6 +5,8 @@ set -euo pipefail
 source "$(dirname -- "${BASH_SOURCE[0]}")/../../common/base.sh"
 
 OUT=${SIMPLICITEE_SNP_DIR}/${SIMPLICITEE_IMAGE_NAME}
+KERNEL_OUT=${SIMPLICITEE_SNP_DIR}/${SIMPLICITEE_DIRECT_KERNEL}
+INITRD_OUT=${SIMPLICITEE_SNP_DIR}/${SIMPLICITEE_DIRECT_INITRD}
 NBD_DEV="${NBD_DEV:-/dev/nbd1}"
 
 # runtime state (initialized so `clean` is safe if `bake` exits early)
@@ -96,12 +98,16 @@ bake() {
     BIND_RESOLVE_MNT=1
   fi
 
-  # Copying aa and cdh config starting files in the VM
-  # These files will be updated during the FDE of the VM
+  # Determine target kernel version
+  TARGET_KERNEL="$(sudo chroot "$MNT" bash -c 'ls /lib/modules | sort -V | tail -1')"
+  log_info "Target kernel inside chroot: $TARGET_KERNEL"
+
+  # Copying aa, cdh and unlock script in the VM
   log_info "Copying attestation config files to guest"
   sudo mkdir -p "$MNT/opt/guest-conf"
   sudo cp "$SIMPLICITEE_AA_FILE" "$MNT/opt/guest-conf/aa.toml"
   sudo cp "$SIMPLICITEE_CDH_FILE" "$MNT/opt/guest-conf/cdh.toml"
+  sudo cp "$SIMPLICITEE_UNLOCK_DISKS_SCRIPT" "$MNT/opt/guest-conf/unlock_disks.sh"
 
   # Chroot and bake the guest components (kernel, attestation-agent, confidential-data-hub)
   sudo chroot "$MNT" /bin/bash -eux <<'CHROOT'
@@ -140,34 +146,59 @@ make ATTESTER=snp-attester && make install
 cd /opt/guest-components/confidential-data-hub
 make RESOURCE_PROVIDER=kbs && make install
 
-# Services
-cat >/etc/systemd/system/attestation-agent.service <<'EOF'
+# Create systemd service for unlock_disks.sh
+cat > /etc/systemd/system/unlock-disks.service <<'EOF'
 [Unit]
-Description=Confidential Containers Attestation Agent
+Description=Unlock encrypted disks at startup
 After=network-online.target
 Wants=network-online.target
+
 [Service]
-ExecStart=/usr/local/bin/attestation-agent --config-file /opt/guest-conf/aa.toml
-Restart=always
+Type=oneshot
+ExecStart=/bin/bash /opt/guest-conf/unlock_disks.sh
+RemainAfterExit=yes
+StandardOutput=append:/run/unlock_disks.log
+StandardError=append:/run/unlock_disks.log
+
 [Install]
 WantedBy=multi-user.target
 EOF
 
-# cat >/etc/systemd/system/confidential-data-hub.service <<'EOF'
-# [Unit]
-# Description=Confidential Data Hub (CDH)
-# After=attestation-agent.service
-# Wants=attestation-agent.service
-# [Service]
-# ExecStart=/usr/local/bin/confidential-data-hub -c /opt/guest-conf/cdh.toml
-# Restart=always
-# [Install]
-# WantedBy=multi-user.target
-# EOF
+# Make unlock_disks.sh executable
+chmod +x /opt/guest-conf/unlock_disks.sh
 
-systemctl daemon-reload
-systemctl enable attestation-agent
+# Enable the service
+systemctl enable unlock-disks.service
 CHROOT
+
+  # Extract kernel and initrd from the baked guest
+  log_info "Extracting kernel and initrd from guest"
+  
+  # Find the kernel in /boot
+  KERNEL_PATH=$(sudo find "$MNT/boot" -name "vmlinuz-*" -type f | sort -V | tail -1)
+  if [[ -z "$KERNEL_PATH" ]]; then
+    log_warn "Could not find kernel in $MNT/boot"
+  else
+    log_info "Found kernel: $KERNEL_PATH"
+    sudo cp "$KERNEL_PATH" "$KERNEL_OUT"
+    sudo chmod 644 "$KERNEL_OUT"
+    log_info "Kernel extracted to $KERNEL_OUT"
+  fi
+  
+  # Find the initrd in /boot
+  INITRD_PATH=$(sudo find "$MNT/boot" -name "initrd.img-${TARGET_KERNEL}" -o -name "initramfs-${TARGET_KERNEL}.img" -type f | sort -V | tail -1)
+  if [[ -z "$INITRD_PATH" ]]; then
+    # Fallback: try any initrd file
+    INITRD_PATH=$(sudo find "$MNT/boot" -name "initrd.img-*" -o -name "initramfs-*.img" -type f | sort -V | tail -1)
+  fi
+  if [[ -z "$INITRD_PATH" ]]; then
+    log_warn "Could not find initrd in $MNT/boot"
+  else
+    log_info "Found initrd: $INITRD_PATH"
+    sudo cp "$INITRD_PATH" "$INITRD_OUT"
+    sudo chmod 644 "$INITRD_OUT"
+    log_info "Initrd extracted to $INITRD_OUT"
+  fi
 
   log_info "Baked guest into $OUT"
   log_info "Root partition : $ROOT_PART (FS: ${ROOT_FSTYPE:-unknown})"

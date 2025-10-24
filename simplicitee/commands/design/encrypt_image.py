@@ -139,11 +139,10 @@ def encrypt_image(step_name, integrity=False):
     SRC_MNT = "/mnt/src"
     DST_MNT = "/mnt/dst"
     
-    # KBS paths - use detected user's home directory
-    attestation_folder = os.path.join(simplicitee_folder, SIMPLICITEE_ATTESTATION_FOLDER_NAME)
-    trustee_folder = os.path.join(attestation_folder, SIMPLICITEE_TRUSTEE_FOLDER_NAME)
-    kbs_client = os.path.join(trustee_folder, "target", "release", "kbs-client")
-    auth_private_key = os.path.join(trustee_folder, "kbs", "config", "private.key")
+    # Attestation variables
+    kbs_client = cfg.attestation.kbs_client
+    auth_private_key = cfg.attestation.kbs_admin_key
+    kbs_cert = cfg.attestation.kbs_cert_file
 
     # Verify source image exists
     if not os.path.exists(SRC_IMG):
@@ -562,7 +561,8 @@ echo "$KVER" > /kernel.version
         log.info("Provisioning LUKS key to KBS")
         kbs_cmd = [
             kbs_client,
-            "--url", "http://127.0.0.1:8080",
+            "--cert-file", kbs_cert,
+            "--url", "https://127.0.0.1:4433",
             "config",
             "--auth-private-key", auth_private_key,
             "set-resource",

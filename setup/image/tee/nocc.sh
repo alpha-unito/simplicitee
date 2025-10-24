@@ -102,11 +102,12 @@ bake() {
   TARGET_KERNEL="$(sudo chroot "$MNT" bash -c 'ls /lib/modules | sort -V | tail -1')"
   log_info "Target kernel inside chroot: $TARGET_KERNEL"
 
-  # Copying aa and cdh config files in the VM
+  # Copying aa, cdh and unlock script in the VM
   log_info "Copying attestation config files to guest"
   sudo mkdir -p "$MNT/opt/guest-conf"
   sudo cp "$SIMPLICITEE_AA_FILE" "$MNT/opt/guest-conf/aa.toml"
   sudo cp "$SIMPLICITEE_CDH_FILE" "$MNT/opt/guest-conf/cdh.toml"
+  sudo cp "$SIMPLICITEE_UNLOCK_DISKS_SCRIPT" "$MNT/opt/guest-conf/unlock_disks.sh"
 
   # Chroot and bake the guest components (kernel, attestation-agent, confidential-data-hub)
   sudo chroot "$MNT" /bin/bash -eux <<'CHROOT'
@@ -142,21 +143,29 @@ make ATTESTER=none && make install
 cd /opt/guest-components/confidential-data-hub
 make RESOURCE_PROVIDER=kbs && make install
 
-# Services
-cat >/etc/systemd/system/attestation-agent.service <<'EOF'
+# Create systemd service for unlock_disks.sh
+cat > /etc/systemd/system/unlock-disks.service <<'EOF'
 [Unit]
-Description=Confidential Containers Attestation Agent
+Description=Unlock encrypted disks at startup
 After=network-online.target
 Wants=network-online.target
+
 [Service]
-ExecStart=/usr/local/bin/attestation-agent --config-file /opt/guest-conf/aa.toml
-Restart=always
+Type=oneshot
+ExecStart=/bin/bash /opt/guest-conf/unlock_disks.sh
+RemainAfterExit=yes
+StandardOutput=append:/run/unlock_disks.log
+StandardError=append:/run/unlock_disks.log
+
 [Install]
 WantedBy=multi-user.target
 EOF
 
-systemctl daemon-reload
-systemctl enable attestation-agent
+# Make unlock_disks.sh executable
+chmod +x /opt/guest-conf/unlock_disks.sh
+
+# Enable the service
+systemctl enable unlock-disks.service
 CHROOT
 
   # Extract kernel and initrd from the baked guest

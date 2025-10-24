@@ -79,7 +79,7 @@ build(){
 
   # copy configuration files
   log_info "Copying configuration files to $SIMPLICITEE_ATTESTATION_DIR"
-  cp "$BASE_UNLOCK_DISKS_SCRIPT" "$SIMPLICITEE_ATTESTATION_DIR"
+  cp "$BASE_UNLOCK_DISKS_SCRIPT" "$SIMPLICITEE_UNLOCK_DISKS_SCRIPT"
   sed -e "s/AS_IP/${HOST_IP}/g" \
   -e "s/AS_PORT/${SIMPLICITEE_AS_PORT}/g" \
   -e "s/KBS_IP/${HOST_IP}/g" \

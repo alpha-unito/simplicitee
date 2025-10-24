@@ -132,7 +132,7 @@ fi
 # Collect disk entries from cmdline
 mapfile -t DISK_TOKENS < <(tr ' ' '\n' </proc/cmdline | grep -E '^disk=')
 if [ "${#DISK_TOKENS[@]}" -eq 0 ]; then
-  LOG "No disk= entries found on cmdline; nothing to do"
+  LOG "FINISHED: No disk= entries found on cmdline; nothing to do"
   exit 0
 fi
 
@@ -160,6 +160,11 @@ done
 # Prepare CDH credentials for encrypted disks
 need_kbs=false
 for i in "$(seq 0 $((${#UUIDS[@]}-1)))"; do :; done 2>/dev/null || true
+
+# Remove all existing credentials
+sed -i '/^\[\[credentials\]\]/,/^$/d' "$CDH_CFG" || true
+
+# Append credentials for LUKS disks
 for idx in $(seq 0 $((${#UUIDS[@]}-1))); do
   uuid="${UUIDS[$idx]}"
   mapper_name="${MAP_NAMES[$idx]}"
@@ -240,7 +245,6 @@ for idx in $(seq 0 $((${#UUIDS[@]}-1))); do
   else
     LOG "Mounting /dev/mapper/$mapper_name -> $mount_point"
     mount "/dev/mapper/$mapper_name" "$mount_point"
-    touch "$mount_point/.simplicitee_ready" || true
   fi
 done
 
@@ -263,8 +267,7 @@ for idx in "${PLAIN_DISK_INDICES[@]}"; do
   else
     LOG "Mounting $dev -> $mount_point"
     mount "$dev" "$mount_point"
-    touch "$mount_point/.simplicitee_ready" || true
   fi
 done
 
-LOG "All disks processed."
+LOG "FINISHED: All disks processed."

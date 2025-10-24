@@ -50,9 +50,10 @@ def init(ssh_config_path, host_name, home_folder, hardware_type, hypervisor="/us
         cfg = mgr.update("remote_config.ssh_hostname", host_name)
         cfg = mgr.update("remote_config.remote_home", home_folder)
         cfg = mgr.update("remote_config.remote_hypervisor", hypervisor)
-        cfg = mgr.update("attestation.kbs_url", "http://127.0.0.1:8080")
+        cfg = mgr.update("attestation.kbs_url", "https://127.0.0.1:4433")
         cfg = mgr.update("attestation.kbs_client", SIMPLICITEE_KBS_CLIENT)
         cfg = mgr.update("attestation.kbs_admin_key", SIMPLICITEE_AUTH_PRIVATE_KEY)
+        cfg = mgr.update("attestation.kbs_cert_file", SIMPLICITEE_KBS_CERT)
         # Always pass hardware_opts to set_hardware_type
         cfg = mgr.set_hardware_type(hardware_type, **hardware_opts)
 
@@ -79,6 +80,11 @@ def init(ssh_config_path, host_name, home_folder, hardware_type, hypervisor="/us
             log.info(f"Copying OVMF files to {step_folder_path}")
             path_ovmf_code = os.path.join(SIMPLICITEE_SNP_FOLDER, SIMPLICITEE_OVMF_NAME)
             copy2(path_ovmf_code, step_folder_path)
+            log.info(f"Copying direct kernel and initrd to {step_folder_path}")
+            path_kernel = os.path.join(SIMPLICITEE_SNP_FOLDER, SIMPLICITEE_DIRECT_KERNEL)
+            copy2(path_kernel, step_folder_path)
+            path_initrd = os.path.join(SIMPLICITEE_SNP_FOLDER, SIMPLICITEE_DIRECT_INITRD)
+            copy2(path_initrd, step_folder_path)
         elif hardware_type == "tdx":
             log.info(f"Copying TDX image to {step_folder_path}")
             path_image = os.path.join(SIMPLICITEE_TDX_FOLDER, SIMPLICITEE_IMAGE_NAME)
@@ -86,6 +92,11 @@ def init(ssh_config_path, host_name, home_folder, hardware_type, hypervisor="/us
             log.info(f"Copying OVMF files to {step_folder_path}")
             path_ovmf_code = os.path.join(SIMPLICITEE_TDX_FOLDER, SIMPLICITEE_OVMF_NAME)
             copy2(path_ovmf_code, step_folder_path)
+            log.info(f"Copying direct kernel and initrd to {step_folder_path}")
+            path_kernel = os.path.join(SIMPLICITEE_TDX_FOLDER, SIMPLICITEE_DIRECT_KERNEL)
+            copy2(path_kernel, step_folder_path)
+            path_initrd = os.path.join(SIMPLICITEE_TDX_FOLDER, SIMPLICITEE_DIRECT_INITRD)
+            copy2(path_initrd, step_folder_path)
         else:
             log.error(f"Unknown hardware type '{hardware_type}'. No image copied.")
             if os.path.exists(step_folder_path):

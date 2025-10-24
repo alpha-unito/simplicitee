@@ -131,10 +131,12 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde=True):
             return
         qemu_direct_command = f" -kernel {remote_step_enc_kernel} -initrd {remote_step_enc_initrd} "
         qemu_append_command += f" cryptopts=source=UUID={luksUUID},target=luksroot,key={SIMPLICITEE_ROOT_LUKS_KEY_PATH},luks root=/dev/mapper/luksroot rw rootdelay=5\" "
-        kernel_hashes_option = ",kernel-hashes=on"
+        kernel_hashes_option = ""
+        # TODO idk why it does not work qemu or OVMF version
+        # kernel_hashes_option = ",kernel-hashes=on"
         image_to_run = remote_step_enc_image
     else:
-        qemu_direct_command = f" -kernel {remote_step_enc_kernel} -initrd {remote_step_enc_initrd} "
+        qemu_direct_command = f" -kernel {remote_step_kernel} -initrd {remote_step_initrd} "
         kernel_hashes_option = ""
         qemu_append_command += f" root=/dev/sda1 rw \" "
         image_to_run = remote_step_image
@@ -150,17 +152,12 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde=True):
         returncode = decode_ssh_returncode(ssh_qemu_command, process.returncode)
         out = decode_output(stdout, stderr, returncode, logger=log, success_msg="VM started successfully in no-CC mode", failure_default_msg="Failed to start VM in no-CC mode")
         if out[1]: return
-        log.info("Saving runtime in the configuration file")
-        cfg = mgr.update("runtime.vcpu", vcpu)
-        cfg = mgr.update("runtime.memory", memory)
-        cfg = mgr.update("runtime.ip_address", ip_address)
-        cfg = mgr.update("runtime.mac_address", mac_address)
-
+    
     elif hardware_type == "snp":
         log.info("Deploying VM in SEV-SNP mode")
         cpu_family = cfg.snp.cpu_family
         # kernel-hashes=on just to verify kernel and initrd integrity, not strictly needed
-        qemu_command = f"{hypervisor} -enable-kvm -cpu {cpu_family} -machine q35 -smp {vcpu} -m {memory}M -no-reboot -bios {remote_step_ovmf} -netdev bridge,id=vmnic,br=virbr0 -device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic,romfile=,mac={mac_address} -drive file={image_to_run},if=none,id=disk0,format=qcow2 -device virtio-scsi-pci,id=scsi0,disable-legacy=on,iommu_platform=true -device scsi-hd,drive=disk0,bootindex=1 -machine memory-encryption=sev0,vmport=off -object memory-backend-memfd,id=ram1,size={memory}M,share=true,prealloc=false -machine memory-backend=ram1 -object sev-snp-guest,id=sev0,policy=0x30000,cbitpos=51,reduced-phys-bits=1{kernel_hashes_option} -vga none -display none -daemonize {qemu_direct_command}"
+        qemu_command = f"{hypervisor} -enable-kvm -cpu {cpu_family} -machine q35 -smp {vcpu} -m {memory}M -no-reboot -bios {remote_step_ovmf} -netdev bridge,id=vmnic,br=virbr0 -device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic,romfile=,mac={mac_address} -device virtio-scsi-pci,id=scsi0,disable-legacy=on,iommu_platform=true -drive file={image_to_run},if=none,id=root_disk,format=qcow2 -device scsi-hd,drive=root_disk,bootindex=1 {qemu_disk_command} -machine memory-encryption=sev0,vmport=off -object memory-backend-memfd,id=ram1,size={memory}M,share=true,prealloc=false -machine memory-backend=ram1 -object sev-snp-guest,id=sev0,policy=0x30000,cbitpos=51,reduced-phys-bits=1{kernel_hashes_option} -vga none -display none -daemonize {qemu_direct_command} {qemu_append_command}"
         log.info(f"Starting VM with command: {qemu_command}")
         ssh_qemu_command = create_ssh_command(ssh_config_path, remote_host, qemu_command.split(" "), (None, None), test=False)
         process = await execute_command(ssh_qemu_command, stdin=False)
@@ -168,11 +165,6 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde=True):
         returncode = decode_ssh_returncode(ssh_qemu_command, process.returncode)
         out = decode_output(stdout, stderr, returncode, logger=log, success_msg="VM started successfully in SEV-SNP mode", failure_default_msg="Failed to start VM in SEV-SNP mode")
         if out[1]: return
-        log.info("Saving runtime in the configuration file")
-        cfg = mgr.update("runtime.vcpu", vcpu)
-        cfg = mgr.update("runtime.memory", memory)
-        cfg = mgr.update("runtime.ip_address", ip_address)
-        cfg = mgr.update("runtime.mac_address", mac_address)
 
     elif hardware_type == "tdx":
         log.info("Deploying VM in TDX mode")
@@ -193,19 +185,60 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde=True):
             f"-device vhost-vsock-pci,guest-cid=3 "
             f"-nographic -vga none -display none -daemonize -nodefaults "
             f"{qemu_direct_command}"
+            f"{qemu_append_command}"
         )
         log.info(f"Starting VM with command: {qemu_command}")
+        exit(0)
         ssh_qemu_command = create_ssh_command(ssh_config_path, remote_host, [qemu_command], (None, None), test=False)
         process = await execute_command(ssh_qemu_command, stdin=False)
         stdout, stderr = await process.communicate()
         returncode = decode_ssh_returncode(ssh_qemu_command, process.returncode)
         out = decode_output(stdout, stderr, returncode, logger=log, success_msg="VM started successfully in TDX mode", failure_default_msg="Failed to start VM in TDX mode")
         if out[1]: return
-        log.info("Saving runtime in the configuration file")
-        cfg = mgr.update("runtime.vcpu", vcpu)
-        cfg = mgr.update("runtime.memory", memory)
-        cfg = mgr.update("runtime.ip_address", ip_address)
-        cfg = mgr.update("runtime.mac_address", mac_address)
     else:
         log.error(f"Unsupported hardware type: {hardware_type}")
         return
+
+    # Poll to check VM is ready (disks mounted and unlocked)
+    log.info("Waiting for VM disks to be unlocked and mounted")
+    poll_timeout = 30
+    poll_interval = 1
+    unlock_log_path = "/run/unlock_disks.log"
+    elapsed_time = 0
+    disk_unlock_complete = False
+    
+    while elapsed_time < poll_timeout:
+        try:
+            # Check if the unlock_disks.log contains FINISHED
+            check_cmd = ["cat", unlock_log_path]
+            ssh_check_command = create_ssh_command(ssh_config_path, remote_host, check_cmd, (cfg.vm.username, ip_address), test=True)
+            process = await execute_command(ssh_check_command, stdin=False)
+            stdout, stderr = await process.communicate()
+            returncode = decode_ssh_returncode(ssh_check_command, process.returncode)
+            
+            if returncode == 0 and stdout:
+                output = stdout.decode('utf-8', errors='ignore')
+                if "FINISHED" in output:
+                    log.info("Disk unlock completed successfully")
+                    disk_unlock_complete = True
+                    break
+            
+            # Wait before next poll
+            await asyncio.sleep(poll_interval)
+            elapsed_time += poll_interval
+            
+        except Exception as e:
+            log.debug(f"Polling attempt failed (elapsed: {elapsed_time}s): {e}")
+            await asyncio.sleep(poll_interval)
+            elapsed_time += poll_interval
+    
+    if not disk_unlock_complete:
+        log.error(f"Timeout ({poll_timeout}s) reached while waiting for disk unlock completion. The VM is not launched properly.")
+        return
+    
+    # Save runtime configuration
+    log.info("Saving runtime in the configuration file")
+    cfg = mgr.update("runtime.vcpu", vcpu)
+    cfg = mgr.update("runtime.memory", memory)
+    cfg = mgr.update("runtime.ip_address", ip_address)
+    cfg = mgr.update("runtime.mac_address", mac_address)

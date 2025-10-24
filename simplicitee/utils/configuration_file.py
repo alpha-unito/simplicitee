@@ -62,11 +62,11 @@ class Attestation(BaseModel):
     kbs_url: str
     kbs_client: str
     kbs_admin_key: str
+    kbs_cert_file: str
 
 class VM(BaseModel):
     username: str
-    luksUUID: Optional[str] = None
-    luksUUID_data: Optional[str] = None
+    luksUUID: str
 
 class DiskEntry(BaseModel):
     """Represents a single disk configuration."""
@@ -206,10 +206,10 @@ class ConfigManager:
         """
         empty_config = Config(
             remote_config=RemoteConfig(ssh_config_path="", ssh_hostname="", remote_home="", remote_hypervisor="", hardware_type=HARDWARE_KEYS[0]),
-            attestation=Attestation(kbs_url="", kbs_client="", kbs_admin_key=""),
+            attestation=Attestation(kbs_url="", kbs_client="", kbs_admin_key="", kbs_cert_file=""),
             data_protection_conf="",
             runtime=Runtime(vcpu=0, memory=0, ip_address="", mac_address=""),
-            vm=VM(username=""),
+            vm=VM(username="", luksUUID=""),
             disks=[],
             nocc=NoCCConfig(),
             snp=None,

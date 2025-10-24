@@ -5,6 +5,8 @@ set -euo pipefail
 source "$(dirname -- "${BASH_SOURCE[0]}")/../../common/base.sh"
 
 OUT=${SIMPLICITEE_TDX_DIR}/${SIMPLICITEE_IMAGE_NAME}
+KERNEL_OUT=${SIMPLICITEE_TDX_DIR}/${SIMPLICITEE_DIRECT_KERNEL}
+INITRD_OUT=${SIMPLICITEE_TDX_DIR}/${SIMPLICITEE_DIRECT_INITRD}
 NBD_DEV="${NBD_DEV:-/dev/nbd1}"
 
 # runtime state (initialized so `clean` is safe if `bake` exits early)
@@ -41,9 +43,6 @@ bake() {
   done
   log_info "Attaching image $OUT to $NBD_DEV"
   sudo qemu-nbd -c "$NBD_DEV" "$OUT"
-  # make sure partition nodes appear
-  sudo partprobe "$NBD_DEV" || true
-  sudo udevadm settle || true
   sleep 2
 
   # derive ROOT and ESP from `fdisk -l` (pick largest Linux filesystem) -----
@@ -74,39 +73,15 @@ bake() {
   MNT="$(mktemp -d)"
   sudo mount "$ROOT_PART" "$MNT"
   ROOT_MOUNTED=1
-
-  # mount /boot if it's a separate partition in guest fstab
-  BOOT_SPEC="$(awk '!/^#/ && $2=="/boot"{print $1; exit}' "$MNT/etc/fstab" 2>/dev/null || true)"
-  if [[ -n "$BOOT_SPEC" && "$BOOT_SPEC" != "none" ]]; then
-    BOOT_DEV="$(resolve_spec "$BOOT_SPEC")"
-    if [[ -n "$BOOT_DEV" ]]; then
-      log_info "Mounting /boot ($BOOT_DEV)"
-      sudo mkdir -p "$MNT/boot"
-      sudo mount "$BOOT_DEV" "$MNT/boot" || die "mount /boot failed"
-      BOOT_MOUNTED=1
-    fi
-  fi
-
-  # Mount ESP at /boot/efi. Prefer guest fstab, else fall back to detected ESP_PART.
-  EFI_SPEC="$(awk '!/^#/ && $2=="/boot/efi"{print $1; exit}' "$MNT/etc/fstab" 2>/dev/null || true)"
-  if [[ -n "$EFI_SPEC" && "$EFI_SPEC" != "none" ]]; then
-    EFI_DEV="$(resolve_spec "$EFI_SPEC")"
-  elif [[ -n "$ESP_PART" && -b "$ESP_PART" ]]; then
-    EFI_DEV="$ESP_PART"
-  fi
-  if [[ -n "$EFI_DEV" ]]; then
-    log_info "Mounting /boot/efi ($EFI_DEV)"
+  if [[ -n "$ESP_PART" && -b "$ESP_PART" ]]; then
     sudo mkdir -p "$MNT/boot/efi"
-    sudo mount "$EFI_DEV" "$MNT/boot/efi" || die "mount /boot/efi failed"
-    EFI_MOUNTED=1
+    sudo mount "$ESP_PART" "$MNT/boot/efi" || true
   fi
 
   # Bind mounts for chroot
   sudo mount --bind /dev  "$MNT/dev"
-  sudo mount --bind /dev/pts "$MNT/dev/pts"
   sudo mount --bind /proc "$MNT/proc"
   sudo mount --bind /sys  "$MNT/sys"
-  sudo mount --bind /run  "$MNT/run"
 
   # Fix resolv.conf inside chroot
   if sudo test -L "$MNT/etc/resolv.conf"; then
@@ -127,12 +102,12 @@ bake() {
   TARGET_KERNEL="$(sudo chroot "$MNT" bash -c 'ls /lib/modules | sort -V | tail -1')"
   log_info "Target kernel inside chroot: $TARGET_KERNEL"
 
-  # Copying aa and cdh config starting files in the VM
-  # These files will be updated during the FDE of the VM
+  # Copying aa, cdh and unlock script in the VM
   log_info "Copying attestation config files to guest"
   sudo mkdir -p "$MNT/opt/guest-conf"
   sudo cp "$SIMPLICITEE_AA_FILE" "$MNT/opt/guest-conf/aa.toml"
   sudo cp "$SIMPLICITEE_CDH_FILE" "$MNT/opt/guest-conf/cdh.toml"
+  sudo cp "$SIMPLICITEE_UNLOCK_DISKS_SCRIPT" "$MNT/opt/guest-conf/unlock_disks.sh"
 
   # Chroot and bake the guest components (kernel, attestation-agent, confidential-data-hub)
   sudo chroot "$MNT" /bin/bash -eux <<'CHROOT'
@@ -168,39 +143,59 @@ make ATTESTER=tdx-attester && make install
 cd /opt/guest-components/confidential-data-hub
 make RESOURCE_PROVIDER=kbs && make install
 
-# Services
-cat >/etc/systemd/system/attestation-agent.service <<'EOF'
+# Create systemd service for unlock_disks.sh
+cat > /etc/systemd/system/unlock-disks.service <<'EOF'
 [Unit]
-Description=Confidential Containers Attestation Agent
+Description=Unlock encrypted disks at startup
 After=network-online.target
 Wants=network-online.target
+
 [Service]
-ExecStart=/usr/local/bin/attestation-agent --config-file /opt/guest-conf/aa.toml
-Restart=always
+Type=oneshot
+ExecStart=/bin/bash /opt/guest-conf/unlock_disks.sh
+RemainAfterExit=yes
+StandardOutput=append:/run/unlock_disks.log
+StandardError=append:/run/unlock_disks.log
+
 [Install]
 WantedBy=multi-user.target
 EOF
 
-# cat >/etc/systemd/system/confidential-data-hub.service <<'EOF'
-# [Unit]
-# Description=Confidential Data Hub (CDH)
-# After=attestation-agent.service
-# Wants=attestation-agent.service
-# [Service]
-# ExecStart=/usr/local/bin/confidential-data-hub -c /opt/guest-conf/cdh.toml
-# Restart=always
-# [Install]
-# WantedBy=multi-user.target
-# EOF
+# Make unlock_disks.sh executable
+chmod +x /opt/guest-conf/unlock_disks.sh
 
-systemctl daemon-reload
-systemctl enable attestation-agent
-
-# Update and install kernel
-# git clone https://github.com/canonical/tdx.git && cd tdx
-# git checkout 3.3
-# TDX_SETUP_ATTESTATION=1 ./setup-tdx-guest.sh
+# Enable the service
+systemctl enable unlock-disks.service
 CHROOT
+
+  # Extract kernel and initrd from the baked guest
+  log_info "Extracting kernel and initrd from guest"
+  
+  # Find the kernel in /boot
+  KERNEL_PATH=$(sudo find "$MNT/boot" -name "vmlinuz-*" -type f | sort -V | tail -1)
+  if [[ -z "$KERNEL_PATH" ]]; then
+    log_warn "Could not find kernel in $MNT/boot"
+  else
+    log_info "Found kernel: $KERNEL_PATH"
+    sudo cp "$KERNEL_PATH" "$KERNEL_OUT"
+    sudo chmod 644 "$KERNEL_OUT"
+    log_info "Kernel extracted to $KERNEL_OUT"
+  fi
+  
+  # Find the initrd in /boot
+  INITRD_PATH=$(sudo find "$MNT/boot" -name "initrd.img-${TARGET_KERNEL}" -o -name "initramfs-${TARGET_KERNEL}.img" -type f | sort -V | tail -1)
+  if [[ -z "$INITRD_PATH" ]]; then
+    # Fallback: try any initrd file
+    INITRD_PATH=$(sudo find "$MNT/boot" -name "initrd.img-*" -o -name "initramfs-*.img" -type f | sort -V | tail -1)
+  fi
+  if [[ -z "$INITRD_PATH" ]]; then
+    log_warn "Could not find initrd in $MNT/boot"
+  else
+    log_info "Found initrd: $INITRD_PATH"
+    sudo cp "$INITRD_PATH" "$INITRD_OUT"
+    sudo chmod 644 "$INITRD_OUT"
+    log_info "Initrd extracted to $INITRD_OUT"
+  fi
 
   log_info "Baked guest into $OUT"
   log_info "Root partition : $ROOT_PART (FS: ${ROOT_FSTYPE:-unknown})"
