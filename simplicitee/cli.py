@@ -107,11 +107,12 @@ def move(step_name, copy_tool="scp", plain_image=False, enc_image=True):
 @click.option('--ip_address', required=True, help="Static IP address to assign to the VM.")
 @click.option('--mac_address', required=True, help="MAC address to assign to the VM.")
 @click.option('--fde', default=True, is_flag=True, help="Whether the image is encrypted.")
-def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde=True):
+@click.option('--check_existing', default=True, is_flag=True, help="Whether to check for existing files.")
+def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde=True, check_existing=True):
     """
     Deploy a VM image.
     """
-    asyncio.run(deploy_vm_command(step_name, vcpu, memory, ip_address, mac_address, fde=fde))
+    asyncio.run(deploy_vm_command(step_name, vcpu, memory, ip_address, mac_address, fde=fde, check_existing=check_existing))
 
 @stee.command(name='stop')
 @click.argument('step_name', required=True)

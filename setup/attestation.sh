@@ -93,6 +93,12 @@ build(){
   log_info "Copying $BASE_KBS_CONFIG_FILE to kbs_config.toml to $SIMPLICITEE_KBS_CONFIG_FILE"
   cp "$BASE_KBS_CONFIG_FILE" "$SIMPLICITEE_KBS_CONFIG_FILE"
 
+  log_info "Copying $BASE_RESOURCE_POLICY_FILE to $SIMPLICITEE_RESOURCE_POLICY_FILE"
+  cp "$BASE_RESOURCE_POLICY_FILE" "$SIMPLICITEE_RESOURCE_POLICY_FILE"
+
+  log_info "Copying $BASE_ATTESTATION_POLICY_FILE to $SIMPLICITEE_ATTESTATION_POLICY_FILE"
+  cp "$BASE_ATTESTATION_POLICY_FILE" "$SIMPLICITEE_ATTESTATION_POLICY_FILE"
+
   # Clone trustee repo if not already present
   if [ ! -d "$SIMPLICITEE_TRUSTEE_DIR" ]; then
     git clone --branch "$TRUSTEE_VERSION" --single-branch https://github.com/confidential-containers/trustee.git "$SIMPLICITEE_TRUSTEE_DIR"
@@ -173,6 +179,11 @@ EOF
   # Check that kbs-client was built
   if [[ -x "$KBS_CLIENT" ]]; then
     log_info "Built kbs-client at %s" "$KBS_CLIENT"
+    sudo chown root:root "$KBS_CLIENT"
+    sudo chmod 4755 "$KBS_CLIENT"
+    log_info "Setting default attestation policy in KBS"
+    $KBS_CLIENT --cert-file $CA_CERT --url "https://127.0.0.1:4433" config --auth-private-key $AUTH_PRIVATE_KEY set-attestation-policy --policy-file  $SIMPLICITEE_ATTESTATION_POLICY_FILE --id default_cpu
+    $KBS_CLIENT --cert-file $CA_CERT --url "https://127.0.0.1:4433" config --auth-private-key $AUTH_PRIVATE_KEY set-attestation-policy --policy-file  $SIMPLICITEE_ATTESTATION_POLICY_FILE --id default
   else
     log_error "Build finished but %s is still missing or not executable" "$KBS_CLIENT"
     exit 1

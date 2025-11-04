@@ -422,6 +422,13 @@ sev-guest
 EOF
 fi
 
+if [ "{hardware_type}" = "tdx" ]; then
+cat >> /etc/initramfs-tools/modules <<'EOF'
+# Intel TDX guest device
+tdx-guest
+EOF
+fi
+
 # HOOK: copy AA/CDH + certs + configs + crypttab
 install -d /etc/initramfs-tools/hooks
 cat > /etc/initramfs-tools/hooks/cc-aa-cdh <<'EOF_HOOK'
@@ -465,6 +472,11 @@ PREREQ=""
 prereqs(){{ echo "$PREREQ"; }}
 case "$1" in prereqs) prereqs; exit 0;; esac
 . /scripts/functions
+
+# Mount configfs for TDX guest driver if needed
+if [ "{hardware_type}" = "tdx" ]; then
+  mount -t configfs configfs /sys/kernel/config 2>/dev/null || true
+fi
 
 # Bring up DHCP (needs klibc-utils)
 command -v ipconfig >/dev/null 2>&1 && ipconfig -t 25 || true

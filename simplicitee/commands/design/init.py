@@ -45,7 +45,7 @@ def init(ssh_config_path, host_name, home_folder, hardware_type, hypervisor="/us
         # Create a new config
         log.info(f"Creating configuration file: {file_path}")
         mgr = ConfigManager(file_path)
-        cfg = mgr.populate_empty()
+        cfg = mgr.populate_empty(hardware_type)
         cfg = mgr.update("remote_config.ssh_config_path", ssh_config_path)
         cfg = mgr.update("remote_config.ssh_hostname", host_name)
         cfg = mgr.update("remote_config.remote_home", home_folder)
@@ -86,6 +86,8 @@ def init(ssh_config_path, host_name, home_folder, hardware_type, hypervisor="/us
             path_initrd = os.path.join(SIMPLICITEE_SNP_FOLDER, SIMPLICITEE_DIRECT_INITRD)
             copy2(path_initrd, step_folder_path)
         elif hardware_type == "tdx":
+            if "cid" not in hardware_opts:
+                hardware_opts["cid"] = 0
             log.info(f"Copying TDX image to {step_folder_path}")
             path_image = os.path.join(SIMPLICITEE_TDX_FOLDER, SIMPLICITEE_IMAGE_NAME)
             copy2(path_image, step_folder_path)

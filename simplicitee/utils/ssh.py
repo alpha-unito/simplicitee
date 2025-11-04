@@ -292,7 +292,3 @@ def execute_local_command(command, logger=None, check=True, capture_output=True)
         )
     
     return result
-
-
-
-

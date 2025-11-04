@@ -206,8 +206,8 @@ CHROOT
 }
 
 build_boot() {
-  GIT_OVMF_URL="https://github.com/AMDESE/ovmf.git"
-  AMDSE_COMMIT="fbe0805b2091393406952e84724188f8c1941837"
+  GIT_OVMF_URL="https://github.com/tianocore/edk2.git"
+  EDK2_VERSION="edk2-stable202502"
   GIT_SEVSNPMEASURE_URL="https://github.com/virtee/sev-snp-measure.git"
   SEVSNPMEASURE_VERSION="v0.0.12"
   TMP_BOOT_BUILD_DIR="$(mktemp -d)"
@@ -223,11 +223,11 @@ build_boot() {
 
   # Build the OVMF.fd using AMDSESEV repository
   log_info "Cloning $GIT_OVMF_URL repository into $TMP_BOOT_BUILD_DIR"
-  git clone "$GIT_OVMF_URL" "$TMP_BOOT_BUILD_DIR/ovmf"
-  cd "$TMP_BOOT_BUILD_DIR/ovmf"
-  git checkout "$AMDSE_COMMIT"
-  log_info "Building OVMF.fd"
-  log_warn "The building need packages: uuid-dev python-is-python3 iasl nasm ninja-build python3-distutils libssl-dev"
+  git clone "$GIT_OVMF_URL" "$TMP_BOOT_BUILD_DIR/edk2"
+  cd "$TMP_BOOT_BUILD_DIR/edk2"
+  git checkout "$EDK2_VERSION"
+  log_info "Building edk2 OVMF.fd (OvmfPkg/AmdSev/AmdSevX64.dsc)"
+  log_warn "Packages needed: uuid-dev python-is-python3 iasl nasm ninja-build python3-distutils libssl-dev"
   git submodule update --init --recursive
   make -C BaseTools clean
   make -C BaseTools -j"$(nproc)"
@@ -237,14 +237,14 @@ build_boot() {
   export PYTHON_COMMAND=${PYTHON_COMMAND:-python3}
   . ./edksetup.sh --reconfig
   if (( had_nounset )); then set -u; fi
-  nice build -q --cmd-len=64436 -n $(getconf _NPROCESSORS_ONLN) -t $GCCVERS -a X64 -p OvmfPkg/OvmfPkgX64.dsc
+  nice build -q --cmd-len=64436 -n $(getconf _NPROCESSORS_ONLN) -a X64 -t "$GCCVERS" -p OvmfPkg/AmdSev/AmdSevX64.dsc
+
   log_info "Copying OVMF.fd to $SIMPLICITEE_SNP_DIR"
-  cp "$TMP_BOOT_BUILD_DIR/ovmf/Build/OvmfX64/DEBUG_$GCCVERS/FV/OVMF.fd" "$SIMPLICITEE_SNP_DIR/OVMF.fd"
+  cp "$TMP_BOOT_BUILD_DIR/edk2/Build/AmdSev/DEBUG_$GCCVERS/FV/OVMF.fd" "$SIMPLICITEE_SNP_DIR/OVMF.fd"
 
   # Build the sev-snp-measure tool
   log_info "Cloning $GIT_SEVSNPMEASURE_URL repository into $SIMPLICITEE_SNP_DIR"
   git clone --branch "$SEVSNPMEASURE_VERSION" --single-branch "$GIT_SEVSNPMEASURE_URL" "$SIMPLICITEE_SNP_DIR/sev-snp-measure"
-  # ./sev-snp-measure.py --mode snp --ovmf ../OVMF.fd --vcpus 4 --vcpu-type EPYC-v4 > measurement.txt
 }
 
 clean() {

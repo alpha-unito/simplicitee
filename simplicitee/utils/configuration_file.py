@@ -21,7 +21,6 @@ Quick usage:
     cfg = cm.create(
         remote_config=RemoteConfig(ssh_config_path='~/.ssh/config', ssh_hostname='host', remote_home='/home/ubuntu', remote_hypervisor='/usr/bin/qemu-system-x86_64', hardware_type='nocc'),
         attestation=Attestation(kbs_url='https://kbs', kbs_client='client', kbs_admin_key='key'),
-        data_protection_conf='/etc/dataprot',
         runtime=Runtime(vcpu=2, memory=2048, ip_address='10.0.2.5', mac_address='52:54:00:aa:bb:cc'),
         vm=VM(username='ubuntu'),
         hardware_opts={}
@@ -96,7 +95,7 @@ class SEVConfig(BaseModel):
     pass
 
 class TDXConfig(BaseModel):
-    pass
+    cid: Optional[int] = 0
 
 class SGXConfig(BaseModel):
     pass
@@ -104,7 +103,6 @@ class SGXConfig(BaseModel):
 class Config(BaseModel):
     remote_config: RemoteConfig
     attestation: Attestation
-    data_protection_conf: str
     runtime: Runtime
     vm: VM
     disks: Optional[list[DiskEntry]] = None
@@ -172,7 +170,6 @@ class ConfigManager:
         *,
         remote_config: RemoteConfig,
         attestation: Attestation,
-        data_protection_conf: str,
         runtime: Runtime,
         vm: VM,
         hardware_opts: Dict[str, Any] | None = None,
@@ -191,7 +188,6 @@ class ConfigManager:
         cfg = Config(
             remote_config=remote_config,
             attestation=attestation,
-            data_protection_conf=data_protection_conf,
             runtime=runtime,
             vm=vm,
             **hw_sections,
@@ -200,23 +196,42 @@ class ConfigManager:
         self.save()
         return cfg
 
-    def populate_empty(self) -> Config:
+    def populate_empty(self, hardware_type: HardwareType) -> Config:
         """
         Populate the Config model with empty/default values for all properties.
+        Creates the appropriate hardware config based on hardware_type.
         """
+        # Initialize all hardware configs as None
+        hw_configs = {
+            "nocc": None,
+            "snp": None,
+            "es": None,
+            "sev": None,
+            "tdx": None,
+            "sgx": None,
+        }
+        
+        # Create the appropriate hardware config based on type
+        if hardware_type == "nocc":
+            hw_configs["nocc"] = NoCCConfig()
+        elif hardware_type == "snp":
+            hw_configs["snp"] = SNPConfig(cpu_family="")
+        elif hardware_type == "es":
+            hw_configs["es"] = ESConfig()
+        elif hardware_type == "sev":
+            hw_configs["sev"] = SEVConfig()
+        elif hardware_type == "tdx":
+            hw_configs["tdx"] = TDXConfig(cid=0)
+        elif hardware_type == "sgx":
+            hw_configs["sgx"] = SGXConfig()
+        
         empty_config = Config(
-            remote_config=RemoteConfig(ssh_config_path="", ssh_hostname="", remote_home="", remote_hypervisor="", hardware_type=HARDWARE_KEYS[0]),
+            remote_config=RemoteConfig(ssh_config_path="", ssh_hostname="", remote_home="", remote_hypervisor="", hardware_type=hardware_type),
             attestation=Attestation(kbs_url="", kbs_client="", kbs_admin_key="", kbs_cert_file=""),
-            data_protection_conf="",
             runtime=Runtime(vcpu=0, memory=0, ip_address="", mac_address=""),
             vm=VM(username="", luksUUID=""),
             disks=[],
-            nocc=NoCCConfig(),
-            snp=None,
-            es=None,
-            sev=None,
-            tdx=None,
-            sgx=None,
+            **hw_configs
         )
         self.model = empty_config
         return empty_config

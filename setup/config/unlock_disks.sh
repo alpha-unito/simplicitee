@@ -161,8 +161,16 @@ done
 need_kbs=false
 for i in "$(seq 0 $((${#UUIDS[@]}-1)))"; do :; done 2>/dev/null || true
 
-# Remove all existing credentials
-sed -i '/^\[\[credentials\]\]/,/^$/d' "$CDH_CFG" || true
+# Remove all existing credentials sections while keeping other content
+if [ -f "$CDH_CFG" ]; then
+  awk '
+    /^\[\[credentials\]\]/ { in_cred=1; next }
+    in_cred && /^$/ { in_cred=0; next }
+    in_cred && /^(path|resource_uri) =/ { next }
+    !in_cred { print }
+  ' "$CDH_CFG" > "${CDH_CFG}.tmp"
+  mv "${CDH_CFG}.tmp" "$CDH_CFG"
+fi
 
 # Append credentials for LUKS disks
 for idx in $(seq 0 $((${#UUIDS[@]}-1))); do

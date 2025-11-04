@@ -26,10 +26,14 @@ async def teardown_vm(step_name):
     conf_file_path = os.path.join(step_folder_path, SIMPLICITEE_STEP_CONF_FILENAME)
     mgr = ConfigManager(conf_file_path)
     cfg = mgr.load()
+    hardware_type = cfg.remote_config.hardware_type
+    cfg = mgr.load()
     cfg = mgr.update("runtime.vcpu", 0)
     cfg = mgr.update("runtime.memory", 0)
     cfg = mgr.update("runtime.ip_address", "")
     cfg = mgr.update("runtime.mac_address", "")
+    if hardware_type == "tdx":
+        cfg = mgr.update("tdx.cid", 0)
     return out, returncode
 
 # async def test_command(step_name):
