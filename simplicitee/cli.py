@@ -116,11 +116,12 @@ def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde=True, check_
 
 @stee.command(name='stop')
 @click.argument('step_name', required=True)
-def teardown_vm(step_name):
+@click.option('--force', default=False, is_flag=True, help="Force power off by killing by PID if graceful shutdown fails.")
+def teardown_vm(step_name, force=False):
     """
     Execute a command on the VM.
     """
-    asyncio.run(teardown_vm_command(step_name))
+    asyncio.run(teardown_vm_command(step_name, force=force))
 
 @stee.command(name="exec")
 @click.option('--test', default=True, is_flag=True, help="Run in test mode.")

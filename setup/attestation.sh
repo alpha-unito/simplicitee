@@ -48,6 +48,9 @@ start(){
     log_info "Starting trustee components in non-debug mode"
     docker compose up -d
   fi
+  log_info "Setting default attestation policy in KBS"
+  $KBS_CLIENT --cert-file $CA_CERT --url "https://127.0.0.1:4433" config --auth-private-key $AUTH_PRIVATE_KEY set-attestation-policy --policy-file  $SIMPLICITEE_ATTESTATION_POLICY_FILE --id default_cpu
+  $KBS_CLIENT --cert-file $CA_CERT --url "https://127.0.0.1:4433" config --auth-private-key $AUTH_PRIVATE_KEY set-attestation-policy --policy-file  $SIMPLICITEE_ATTESTATION_POLICY_FILE --id default
   log_info "trustee components started"
 }
 
@@ -102,6 +105,12 @@ build(){
   # Clone trustee repo if not already present
   if [ ! -d "$SIMPLICITEE_TRUSTEE_DIR" ]; then
     git clone --branch "$TRUSTEE_VERSION" --single-branch https://github.com/confidential-containers/trustee.git "$SIMPLICITEE_TRUSTEE_DIR"
+
+    # Applying patches to trustee codebase
+    log_info "Applying patches to trustee codebase"
+    cd "$SIMPLICITEE_TRUSTEE_DIR"
+    git apply "$BASE_KBS_PATCH_FILE"
+
     # Replacing admin key (used later to update resources and policies)
     log_info "Generating new admin keypair"
     sudo openssl genpkey -algorithm ed25519 -out ${AUTH_PRIVATE_KEY}
@@ -167,7 +176,6 @@ EOF
 
   # Pulling KBS, AS and RVPS via docker-compose
   log_info "Pulling trustee components"
-  cd "$SIMPLICITEE_TRUSTEE_DIR"
   docker compose pull
 
   # Building kbs-client
@@ -181,9 +189,6 @@ EOF
     log_info "Built kbs-client at %s" "$KBS_CLIENT"
     sudo chown root:root "$KBS_CLIENT"
     sudo chmod 4755 "$KBS_CLIENT"
-    log_info "Setting default attestation policy in KBS"
-    $KBS_CLIENT --cert-file $CA_CERT --url "https://127.0.0.1:4433" config --auth-private-key $AUTH_PRIVATE_KEY set-attestation-policy --policy-file  $SIMPLICITEE_ATTESTATION_POLICY_FILE --id default_cpu
-    $KBS_CLIENT --cert-file $CA_CERT --url "https://127.0.0.1:4433" config --auth-private-key $AUTH_PRIVATE_KEY set-attestation-policy --policy-file  $SIMPLICITEE_ATTESTATION_POLICY_FILE --id default
   else
     log_error "Build finished but %s is still missing or not executable" "$KBS_CLIENT"
     exit 1

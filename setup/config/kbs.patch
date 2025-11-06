@@ -1,0 +1,168 @@
+diff --git a/kbs/src/api_server.rs b/kbs/src/api_server.rs
+index d317199..86f46ba 100644
+--- a/kbs/src/api_server.rs
++++ b/kbs/src/api_server.rs
+@@ -279,7 +279,13 @@ pub(crate) async fn api(
+                     .await
+                     .map_err(|_| Error::TokenNotFound)?;
+ 
+-                let claims = core.token_verifier.verify(token).await?;
++                let mut claims = core.token_verifier.verify(token).await?;
++
++                // Inject the replayed RTMR0 into the claims if TDX and CCEL present
++                if let Err(e) = crate::tdx_replay::inject_replayed_rtmr0(&mut claims) {
++                    // don’t fail the whole request just because replay failed — log and continue
++                    log::warn!("failed to replay TDX RTMR0 from CCEL: {e}");
++                }
+ 
+                 let claim_str = serde_json::to_string(&claims)?;
+ 
+diff --git a/kbs/src/lib.rs b/kbs/src/lib.rs
+index adf5dfe..0b87a45 100644
+--- a/kbs/src/lib.rs
++++ b/kbs/src/lib.rs
+@@ -15,6 +15,7 @@ pub mod token;
+ /// Resource Policy Engine
+ pub mod policy_engine;
+ 
++pub mod tdx_replay;
+ pub mod api_server;
+ pub use api_server::ApiServer;
+ 
+diff --git a/kbs/src/tdx_replay.rs b/kbs/src/tdx_replay.rs
+new file mode 100644
+index 0000000..41614ab
+--- /dev/null
++++ b/kbs/src/tdx_replay.rs
+@@ -0,0 +1,131 @@
++use anyhow::{anyhow, Context, Result};
++use serde_json::Value;
++use rsa::sha2::{Digest, Sha384};
++
++/// Parse the TDX attestation part of the token, replay RTMR0 from the
++/// UEFI/CCEL event log, and inject the hex value back into the token
++/// at:
++///   /submods/cpu0/ear.veraison.annotated-evidence/tdx/replayed_rtmr_0
++///
++/// That way Rego can just compare:
++///   tdx["replayed_rtmr_0"] == quote["rtmr_0"]
++pub fn inject_replayed_rtmr0(claims: &mut Value) -> Result<()> {
++    // find the event log array in the token (your sample token uses this path)
++    let events = claims
++        .pointer("/submods/cpu0/ear.veraison.annotated-evidence/tdx/uefi_event_logs")
++        .and_then(|v| v.as_array())
++        .ok_or_else(|| anyhow!("no uefi_event_logs in token"))?;
++
++    // 3 RTMRs, all start as 48 zero bytes (SHA-384)
++    let mut rtmrs = [
++        [0u8; 48], // RTMR0
++        [0u8; 48], // RTMR1 no need
++        [0u8; 48], // RTMR2 no need
++    ];
++
++    for ev in events {
++        let idx = ev
++            .get("index")
++            .and_then(|v| v.as_u64())
++            .ok_or_else(|| anyhow!("event without index"))? as u32;
++
++        let Some(rtmr_idx) = pcr_index_to_rtmr(idx) else {
++            // not mapped to any RTMR we care about
++            continue;
++        };
++
++        let digests = ev
++            .get("digests")
++            .and_then(|v| v.as_array())
++            .ok_or_else(|| anyhow!("event without digests"))?;
++
++        // this mirrors your Python: for each digest in the event…
++        for d in digests {
++            let Some(alg) = d.get("alg").and_then(|v| v.as_str()) else {
++                continue;
++            };
++            // RTMRs are SHA-384, ignore other algs. We can do more robost handling later if needed
++            if alg != "SHA-384" {
++                continue;
++            }
++
++            let digest_hex = d
++                .get("digest")
++                .and_then(|v| v.as_str())
++                .ok_or_else(|| anyhow!("digest without digest field"))?;
++
++            let digest_bytes =
++                hex_to_bytes(digest_hex).with_context(|| format!("bad hex digest: {digest_hex}"))?;
++
++            // RTMR = SHA384(RTMR || digest)
++            let mut hasher = Sha384::new();
++            hasher.update(&rtmrs[rtmr_idx]);
++            hasher.update(&digest_bytes);
++            let result = hasher.finalize();
++
++            rtmrs[rtmr_idx].copy_from_slice(&result);
++        }
++    }
++
++    // now write the replayed RTMR0 back into the token
++    let tdx = claims
++        .pointer_mut("/submods/cpu0/ear.veraison.annotated-evidence/tdx")
++        .ok_or_else(|| anyhow!("no tdx section in token"))?;
++
++    if let Value::Object(map) = tdx {
++        let replayed = bytes_to_hex(&rtmrs[0]);
++        log::info!("TDX replayed RTMR0 = {replayed}");
++        map.insert("replayed_rtmr_0".to_string(), Value::String(replayed));
++        Ok(())
++    } else {
++        Err(anyhow!("tdx section is not an object"))
++    }
++}
++
++// Map PCR index to RTMR index
++fn pcr_index_to_rtmr(idx: u32) -> Option<usize> {
++    if idx == 1 {
++        Some(0)
++    } else if (2..=6).contains(&idx) {
++        Some(1)
++    } else if (8..=15).contains(&idx) {
++        Some(2)
++    } else {
++        None
++    }
++}
++
++// minimal hex decoder
++fn hex_to_bytes(s: &str) -> Result<Vec<u8>> {
++    if s.len() % 2 != 0 {
++        return Err(anyhow!("hex string has odd length"));
++    }
++    let mut out = Vec::with_capacity(s.len() / 2);
++    let bytes = s.as_bytes();
++    for i in (0..bytes.len()).step_by(2) {
++        let hi = from_hex_digit(bytes[i])?;
++        let lo = from_hex_digit(bytes[i + 1])?;
++        out.push((hi << 4) | lo);
++    }
++    Ok(out)
++}
++
++fn from_hex_digit(b: u8) -> Result<u8> {
++    match b {
++        b'0'..=b'9' => Ok(b - b'0'),
++        b'a'..=b'f' => Ok(b - b'a' + 10),
++        b'A'..=b'F' => Ok(b - b'A' + 10),
++        _ => Err(anyhow!("invalid hex digit")),
++    }
++}
++
++// minimal hex encoder to turn the 48-byte RTMR into a lowercase hex string
++fn bytes_to_hex(bytes: &[u8]) -> String {
++    const HEX: &[u8; 16] = b"0123456789abcdef";
++    let mut s = String::with_capacity(bytes.len() * 2);
++    for &b in bytes {
++        s.push(HEX[(b >> 4) as usize] as char);
++        s.push(HEX[(b & 0x0f) as usize] as char);
++    }
++    s
++}

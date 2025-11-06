@@ -3,7 +3,7 @@ services:
     build:
       context: .
       dockerfile: kbs/docker/coco-as-grpc/Dockerfile
-    image: ghcr.io/confidential-containers/staged-images/kbs-grpc-as:latest
+    image: ghcr.io/confidential-containers/staged-images/kbs-grpc-as@sha256:b934de2a09be097d3bbfbc16f0664ea090b819baae10620aa5436213080d561b
     environment:
       - RUST_LOG
     command: [
@@ -30,7 +30,7 @@ services:
     build:
       context: .
       dockerfile: attestation-service/docker/as-grpc/Dockerfile
-    image: ghcr.io/confidential-containers/staged-images/coco-as-grpc:latest
+    image: ghcr.io/confidential-containers/staged-images/coco-as-grpc@sha256:08f9e5b6f766817ffb228fcf65c7350954b32063cf88f255caf69138cad3e3b3
     environment:
       - RUST_LOG
     ports:
@@ -54,7 +54,7 @@ services:
     build:
       context: .
       dockerfile: rvps/docker/Dockerfile
-    image: ghcr.io/confidential-containers/staged-images/rvps:latest
+    image: ghcr.io/confidential-containers/staged-images/rvps@sha256:e1bbc1d88f1b9845beb6a9d6ae1d6054d4109574743898ea91fbc587e5a63243
     environment:
       - RUST_LOG
     restart: always # keep the server running
@@ -70,7 +70,7 @@ services:
     ]
 
   keyprovider:
-    image: ghcr.io/confidential-containers/coco-keyprovider:latest
+    image: ghcr.io/confidential-containers/coco-keyprovider@sha256:11dd624e6806ed2be53f5c39e5e7dfca82be800f502e4693f76ec978af6e5329
     environment:
       - RUST_LOG
     restart: always

@@ -35,13 +35,13 @@ class SnpClaims(BaseModel):
 class TdxClaims(BaseModel):
     model_config = ConfigDict(extra="allow")
     mr_td: Optional[str] = None
-    mr_config_id: Optional[str] = None
-    mr_owner: Optional[str] = None
-    mr_owner_config: Optional[str] = None
+    # mr_config_id: Optional[str] = None
+    # mr_owner: Optional[str] = None
+    # mr_owner_config: Optional[str] = None
     rt_mr0: Optional[str] = None
     rt_mr1: Optional[str] = None
     rt_mr2: Optional[str] = None
-    rt_mr3: Optional[str] = None
+    # rt_mr3: Optional[str] = None
 
 
 class AnnotatedEvidence(BaseModel):
@@ -182,12 +182,113 @@ class RegoResourcePolicyFile:
             if ev.snp.measurement:
                 lines.append(f'snp["measurement"] == "{self._rego_str(ev.snp.measurement)}"')
         elif ev and ev.tdx:
+            # TDX evidence may be represented in a number of shapes:
+            # - top-level fields on the tdx object (tdx["mr_td"])  <-- preferred
+            # - nested under a `quote` key: tdx["quote"]["mr_td"]
+            # - nested under `quote.body`: tdx["quote"]["body"]["mr_td"]
+            # - OR as a literal key with a dot in it (the code in start.py produces
+            #   tdx{"quote.body": {...}}), which must be referenced as
+            #   tdx["quote.body"]["mr_td"].
             lines.append('tdx := ear["ear.veraison.annotated-evidence"]["tdx"]')
-            for fname in ["mr_td", "mr_config_id", "mr_owner", "mr_owner_config",
-                          "rt_mr0", "rt_mr1", "rt_mr2", "rt_mr3"]:
-                val = getattr(ev.tdx, fname, None)
-                if val:
+            tdx_fields = ["mr_td", "mr_config_id", "mr_owner", "mr_owner_config",
+                          "rtmr_0", "rtmr_1", "rtmr_2", "rtmr_3"]
+
+            # Prefer working with a plain dict to inspect extra keys (pydantic
+            # models may carry extras that are easier to access via model_dump).
+            tdx_obj = ev.tdx
+            if isinstance(tdx_obj, BaseModel):
+                try:
+                    tdx_dict = tdx_obj.model_dump()  # type: ignore[attr-defined]
+                except Exception:
+                    tdx_dict = {}
+            elif isinstance(tdx_obj, dict):
+                tdx_dict = tdx_obj
+            else:
+                tdx_dict = {}
+
+            # Determine if there's a quote.body object we can bind to `quote`.
+            quote_binding = None
+            quote_dict = None
+
+            # literal 'quote.body' key
+            if "quote.body" in tdx_dict and isinstance(tdx_dict.get("quote.body"), dict):
+                quote_binding = 'tdx["quote.body"]'
+                quote_dict = tdx_dict.get("quote.body")
+            else:
+                # nested quote.body
+                if "quote" in tdx_dict:
+                    q = tdx_dict.get("quote")
+                    if isinstance(q, BaseModel):
+                        try:
+                            q = q.model_dump()  # type: ignore[attr-defined]
+                        except Exception:
+                            q = None
+                    if isinstance(q, dict) and isinstance(q.get("body"), dict):
+                        quote_binding = 'tdx["quote"]["body"]'
+                        quote_dict = q.get("body")
+
+            # If we can bind quote, emit the binding so subsequent checks use quote[...] form.
+            if quote_binding:
+                lines.append(f'quote := {quote_binding}')
+
+            # Always ensure we assert that the replayed RTMR equals the quoted RTMR.
+            # Choose the most appropriate RHS reference based on what parts of the
+            # tdx/quote structure are available. This emits a conservative equality
+            # check such as: tdx["replayed_rtmr_0"] == quote["rtmr_0"] when
+            # `quote` has been bound, otherwise it falls back to available
+            # tdx["quote..."]["rtmr_0"] forms.
+            if quote_binding:
+                rhs_ref = 'quote["rtmr_0"]'
+            elif "quote.body" in tdx_dict and isinstance(tdx_dict.get("quote.body"), dict):
+                rhs_ref = 'tdx["quote.body"]["rtmr_0"]'
+            elif "quote" in tdx_dict and isinstance(tdx_dict.get("quote"), dict):
+                rhs_ref = 'tdx["quote"]["rtmr_0"]'
+            elif "rtmr_0" in tdx_dict:
+                rhs_ref = 'tdx["rtmr_0"]'
+            else:
+                # Fallback to a nested quote reference; if it doesn't exist the
+                # check will simply fail and the allow won't match, which is
+                # acceptable behavior for a restrictive policy.
+                rhs_ref = 'tdx["quote"]["rtmr_0"]'
+
+            lines.append(f'tdx["replayed_rtmr_0"] == {rhs_ref}')
+
+            for fname in tdx_fields:
+                # First, prefer values inside quote if present
+                val = None
+                if quote_dict is not None and isinstance(quote_dict, dict) and fname in quote_dict:
+                    val = quote_dict.get(fname)
+
+                # Next, top-level tdx fields
+                if val is None and fname in tdx_dict:
+                    val = tdx_dict.get(fname)
+
+                # Fallback: nested quote (non-body) values
+                if val is None and "quote" in tdx_dict:
+                    q = tdx_dict.get("quote")
+                    if isinstance(q, BaseModel):
+                        try:
+                            q = q.model_dump()  # type: ignore[attr-defined]
+                        except Exception:
+                            q = None
+                    if isinstance(q, dict) and fname in q:
+                        val = q.get(fname)
+
+                if val is None:
+                    continue
+
+                # Emit check using bound `quote` if we have it and the value came from quote,
+                # otherwise emit the most accurate tdx-based reference.
+                if quote_binding and quote_dict is not None and fname in quote_dict:
+                    lines.append(f'quote["{fname}"] == "{self._rego_str(val)}"')
+                elif fname in tdx_dict:
                     lines.append(f'tdx["{fname}"] == "{self._rego_str(val)}"')
+                elif "quote.body" in tdx_dict and isinstance(tdx_dict.get("quote.body"), dict) and fname in tdx_dict.get("quote.body"):
+                    # If literal quote.body key existed but we didn't bind it (shouldn't happen), reference it directly
+                    lines.append(f'tdx["quote.body"]["{fname}"] == "{self._rego_str(val)}"')
+                else:
+                    # fallback to nested quote.<field>
+                    lines.append(f'tdx["quote"]["{fname}"] == "{self._rego_str(val)}"')
 
         body = self._indent("\n".join(lines))
         return f"allow if {{\n{body}\n}}"

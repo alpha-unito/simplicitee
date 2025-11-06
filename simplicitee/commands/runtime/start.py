@@ -6,6 +6,8 @@ import re
 import asyncio
 import logging
 import base64
+import tempfile
+import json
 
 from simplicitee.utils.ssh import *
 from simplicitee.utils.configuration_file import *
@@ -141,8 +143,6 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde=True, 
             return
         qemu_direct_command = f" -kernel {remote_step_enc_kernel} -initrd {remote_step_enc_initrd} "
         qemu_append_command += f" cryptopts=source=UUID={luksUUID},target=luksroot,key={SIMPLICITEE_ROOT_LUKS_KEY_PATH},luks root=/dev/mapper/luksroot\" "
-        kernel_hashes_option = ""
-        # TODO idk why it does not work qemu or OVMF version
         kernel_hashes_option = ",kernel-hashes=on"
         image_to_run = remote_step_enc_image
         step_kernel = os.path.join(step_folder_path, SIMPLICITEE_ENC_DIRECT_KERNEL)
@@ -154,6 +154,15 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde=True, 
         image_to_run = remote_step_image
         step_kernel = os.path.join(step_folder_path, SIMPLICITEE_DIRECT_KERNEL)
         step_initrd = os.path.join(step_folder_path, SIMPLICITEE_DIRECT_INITRD)
+    step_ovmf = os.path.join(step_folder_path, SIMPLICITEE_OVMF_NAME)
+    # Extract just the command line content without -append and quotes for measurement
+    # qemu_append_command format: ' -append "console=ttyS0 ... root=/dev/mapper/luksroot" '
+    cmdline_for_measurement = qemu_append_command.strip()
+    if cmdline_for_measurement.startswith('-append "'):
+        cmdline_for_measurement = cmdline_for_measurement[len('-append "'):]
+    if cmdline_for_measurement.endswith('"'):
+        cmdline_for_measurement = cmdline_for_measurement[:-1]
+    cmdline_for_measurement = cmdline_for_measurement.strip()
 
     if hardware_type == "nocc":
         log.info("Deploying VM in no-CC mode")
@@ -169,16 +178,7 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde=True, 
     elif hardware_type == "snp":
         log.info("Calculating SEV-SNP measurement")
         cpu_family = cfg.snp.cpu_family
-        step_ovmf = os.path.join(step_folder_path, SIMPLICITEE_OVMF_NAME)
-        # Extract just the command line content without -append and quotes for measurement
-        # qemu_append_command format: ' -append "console=ttyS0 ... root=/dev/mapper/luksroot" '
-        cmdline_for_measurement = qemu_append_command.strip()
-        if cmdline_for_measurement.startswith('-append "'):
-            cmdline_for_measurement = cmdline_for_measurement[len('-append "'):]
-        if cmdline_for_measurement.endswith('"'):
-            cmdline_for_measurement = cmdline_for_measurement[:-1]
-        cmdline_for_measurement = cmdline_for_measurement.strip()
-        log.info(f"Command line for measurement: {cmdline_for_measurement}")
+        log.info(f"Command line for measurement: '{cmdline_for_measurement}'")
         result = calculate_sev_measurment(vcpu, cpu_family, step_ovmf, step_kernel, step_initrd, cmdline_for_measurement, hardware_type)
         log.info(f"SEV-SNP Measurement: {result}")
         # convert the measurement to hex string
@@ -192,7 +192,6 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde=True, 
                 "snp": {"measurement": f"{b64}"}
             }
         })
-        # policy_path = os.path.join(attestation_folder, SIMPLICITEE_RESOURCE_POLICY_FILE_NAME)
         tok_mgr = RegoResourcePolicyFile(SIMPLICITEE_RESOURCE_POLICY_FILE)
         tok_mgr.add_allow_for_resource(f"/{step_name}/keys/", tok)
 
@@ -224,6 +223,7 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde=True, 
         log.info("Deploying VM in TDX mode")
         # Build the command as a string to properly handle the JSON object through shell the JSON object needs to be in single quotes with double quotes inside for proper shell parsing
         tdx_json = '{"qom-type":"tdx-guest","id":"tdx","quote-generation-socket":{"type":"vsock","cid":"2","port":"4050"}}'
+        log.info("Checking for free CID in the remote host")
         cid = await find_free_cid(cfg)
         if cid == 0: return
         qemu_command = (
@@ -244,6 +244,42 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde=True, 
             f"{qemu_direct_command}"
             f"{qemu_append_command}"
         )
+
+        log.info("Calculating TDX measurements")
+        # metadata_file = create_tdx_config_for_measurement(vcpu, memory, step_ovmf, step_kernel, step_initrd, cmdline_for_measurement)
+        # measurements = calculate_tdx_measurement(metadata_file)
+
+        # tok = Cpu0Token.model_validate({
+        #     "ear.status": "affirming",
+        #     "ear.trustworthiness-vector": {"hardware": 2, "configuration": 2},
+        #     "ear.veraison.annotated-evidence": {
+        #         "tdx" : {
+        #             "quote": {
+        #                 "body": {
+        #                     "mr_td": f"{measurements.get('MRTD')}",
+        #                     "rtmr_1": f"{measurements.get('RTMR1')}",
+        #                     "rtmr_2": f"{measurements.get('RTMR2')}"
+        #                 }
+        #             }
+        #         }
+        #     }
+        # })
+        # tok_mgr = RegoResourcePolicyFile(SIMPLICITEE_RESOURCE_POLICY_FILE)
+        # tok_mgr.add_allow_for_resource(f"/{step_name}/keys/", tok)
+        
+        # # applying the new resource policy to the KBS
+        # log.info("Applying updated resource policy to KBS")
+        # kbs_cmd = [
+        #     kbs_client,
+        #     "--cert-file", kbs_cert,
+        #     "--url", kbs_url,
+        #     "config",
+        #     "--auth-private-key", auth_private_key,
+        #     "set-resource-policy",
+        #     "--policy-file", SIMPLICITEE_RESOURCE_POLICY_FILE
+        # ]
+        # execute_local_command(kbs_cmd, logger=log)
+
         log.info(f"Starting VM with command: {qemu_command}")
         ssh_qemu_command = create_ssh_command(ssh_config_path, remote_host, [qemu_command], (None, None), test=False)
         process = await execute_command(ssh_qemu_command, stdin=False)
@@ -330,7 +366,7 @@ async def find_free_cid(config):
     process = await execute_command(ssh_qemu_command, stdin=False)
     stdout, stderr = await process.communicate()
     returncode = decode_ssh_returncode(ssh_qemu_command, process.returncode)
-    out = decode_output(stdout, stderr, returncode, logger=log, success_msg="Successfully fetched used CIDs", failure_default_msg="Failed to fetch used CIDs")
+    out = decode_output(stdout, stderr, returncode, logger=None, success_msg="Successfully fetched used CIDs", failure_default_msg="Failed to fetch used CIDs")
     if out[1]: return
     # in out[0] we have the used CIDs, one per line
     used_cids = set()
@@ -347,5 +383,47 @@ async def find_free_cid(config):
     log.error("No free CID found")
     return 0
 
-def calculate_tdx_measurement():
-    pass
+def create_tdx_config_for_measurement(ncpu, memory, bios, kernel, initrd, cmdline):
+    # Return a JSON object containing the TDX configuration for measurement
+    config = {
+        "boot_config": {
+            "cpus": ncpu,
+            "memory": f"{memory}M",
+            "bios": f"{bios}",
+            "acpi_tables": SIMPLICITEE_TDX_MOK_ACPI_TABLES,
+            "rsdp": SIMPLICITEE_TDX_MOK_RSDP,
+            "table_loader": SIMPLICITEE_TDX_MOK_TABLE_LOADER,
+            "boot_order": SIMPLICITEE_TDX_MOK_BOOTORDER,
+            "path_boot_xxxx": SIMPLICITEE_TDX_MOK_FOLDER
+        },
+        "direct": {
+            "kernel": f"{kernel}",
+            "initrd": f"{initrd}",
+            "cmdline": f"{cmdline}"
+        }
+    }
+    # print to temporary file and return the file path
+    # Open temporary file in text mode so json.dump can write str (not bytes).
+    with tempfile.NamedTemporaryFile(delete=False, mode='w', encoding='utf-8') as tmp_file:
+        json.dump(config, tmp_file)
+        return tmp_file.name
+
+def calculate_tdx_measurement(metadata_file):
+    command = [
+        SIMPLICITEE_TDX_MEASUREMENT_TOOL,
+        "--two-pass-add-pages",
+        metadata_file
+    ]
+    log.info(f"Running TDX measurement with command: {' '.join(command)}")
+    result = execute_local_command(command, logger=log, check=True, capture_output=True)
+    measurements = {}
+    for line in result.stdout.decode().strip().splitlines():
+        if line.startswith("MRTD:"):
+            measurements["MRTD"] = line.split(":", 1)[1].strip()
+        elif line.startswith("RTMR0:"):
+            measurements["RTMR0"] = line.split(":", 1)[1].strip()
+        elif line.startswith("RTMR1:"):
+            measurements["RTMR1"] = line.split(":", 1)[1].strip()
+        elif line.startswith("RTMR2:"):
+            measurements["RTMR2"] = line.split(":", 1)[1].strip()
+    return measurements

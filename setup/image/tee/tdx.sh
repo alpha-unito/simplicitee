@@ -218,32 +218,41 @@ build_boot() {
       GCCVERS="GCC5"
   fi
 
-  # # Build the OVMF.fd using AMDSESEV repository
-  # log_info "Cloning $GIT_OVMF_URL repository into $TMP_BOOT_BUILD_DIR"
-  # git clone --branch "$EDK2_VERSION" --single-branch "$GIT_OVMF_URL" "$TMP_BOOT_BUILD_DIR/edk2"
-  # cd "$TMP_BOOT_BUILD_DIR/edk2"
+  # Build the OVMF.fd using AMDSESEV repository
+  log_info "Cloning $GIT_OVMF_URL repository into $TMP_BOOT_BUILD_DIR"
+  git clone --branch "$EDK2_VERSION" --single-branch "$GIT_OVMF_URL" "$TMP_BOOT_BUILD_DIR/edk2"
+  cd "$TMP_BOOT_BUILD_DIR/edk2"
   
-  # log_info "Building edk2 OVMF.fd (OvmfPkg/IntelTdx/IntelTdxX64.dsc)"
-  # log_warn "The building need packages: uuid-dev python-is-python3 iasl nasm ninja-build python3-distutils libssl-dev"
-  # git submodule update --init --recursive
-  # make -C BaseTools clean
-  # make -C BaseTools -j"$(nproc)"
-  # # edksetup.sh expects some vars to be unset; disable nounset while sourcing it
-  # had_nounset=0
-  # if [[ -o nounset ]]; then had_nounset=1; set +u; fi
-  # export PYTHON_COMMAND=${PYTHON_COMMAND:-python3}
-  # . ./edksetup.sh --reconfig
-  # if (( had_nounset )); then set -u; fi
-  # nice build -q --cmd-len=64436 -n $(getconf _NPROCESSORS_ONLN) -a X64 -t $GCCVERS -p OvmfPkg/IntelTdx/IntelTdxX64.dsc -b RELEASE
+  log_info "Building edk2 OVMF.fd (OvmfPkg/IntelTdx/IntelTdxX64.dsc)"
+  log_warn "The building need packages: uuid-dev python-is-python3 iasl nasm ninja-build python3-distutils libssl-dev"
+  git submodule update --init --recursive
+  make -C BaseTools clean
+  make -C BaseTools -j"$(nproc)"
+  # edksetup.sh expects some vars to be unset; disable nounset while sourcing it
+  had_nounset=0
+  if [[ -o nounset ]]; then had_nounset=1; set +u; fi
+  export PYTHON_COMMAND=${PYTHON_COMMAND:-python3}
+  . ./edksetup.sh --reconfig
+  if (( had_nounset )); then set -u; fi
+  nice build -q --cmd-len=64436 -n $(getconf _NPROCESSORS_ONLN) -a X64 -t $GCCVERS -p OvmfPkg/IntelTdx/IntelTdxX64.dsc -b RELEASE
 
-  # log_info "Copying OVMF.fd to $SIMPLICITEE_TDX_DIR"
-  # cp "$TMP_BOOT_BUILD_DIR/edk2/Build/IntelTdx/RELEASE_$GCCVERS/FV/OVMF.fd" "$SIMPLICITEE_TDX_DIR/OVMF.fd"
+  log_info "Copying OVMF.fd to $SIMPLICITEE_TDX_DIR"
+  cp "$TMP_BOOT_BUILD_DIR/edk2/Build/IntelTdx/RELEASE_$GCCVERS/FV/OVMF.fd" "$SIMPLICITEE_TDX_DIR/OVMF.fd"
 
-  # Build the sev-snp-measure tool
+  # Build the tdx-measure tool
   log_info "Cloning $GIT_TDX_MEASURE_URL repository into $SIMPLICITEE_TDX_DIR"
   git clone --branch "$TDX_MEASURE_VERSION" --single-branch "$GIT_TDX_MEASURE_URL" "$SIMPLICITEE_TDX_DIR/tdx-measure"
+  log_info "Patching tdx-measure to set initrd parameter correctly"
+  sed -i 's/let cmdline = kernel_cmdline.to_string() + " initrd=initrd";/let cmdline = "initrd=initrd ".to_string() + kernel_cmdline;/' "$SIMPLICITEE_TDX_DIR/tdx-measure/src/kernel.rs"
+  log_info "Building tdx-measure tool"
   cargo install --path "$SIMPLICITEE_TDX_DIR/tdx-measure/cli"
-  # the tool is in  ./cli/target/release/tdx-measure
+  # Mok files for RTMR0
+  log_info "Creating empty MOK files for RTMR0 measurement"
+  mkdir -p "$SIMPLICITEE_TDX_DIR/tdx-measure/mok"
+  touch "$SIMPLICITEE_TDX_DIR/tdx-measure/mok/acpi_tables.bin"
+  touch "$SIMPLICITEE_TDX_DIR/tdx-measure/mok/rsdp.bin"
+  touch "$SIMPLICITEE_TDX_DIR/tdx-measure/mok/table_loader.bin"
+  touch "$SIMPLICITEE_TDX_DIR/tdx-measure/mok/BootOrder.bin"
 }
 
 clean() {
