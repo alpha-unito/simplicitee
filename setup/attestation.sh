@@ -176,7 +176,8 @@ EOF
 
   # Pulling KBS, AS and RVPS via docker-compose
   log_info "Pulling trustee components"
-  docker compose pull
+  docker compose build kbs
+  docker compose up -d
 
   # Building kbs-client
   log_warn "If you have not done so, install useful packages for building kbs-client: build-essential pkg-config libtss2-dev"

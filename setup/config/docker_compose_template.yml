@@ -3,7 +3,8 @@ services:
     build:
       context: .
       dockerfile: kbs/docker/coco-as-grpc/Dockerfile
-    image: ghcr.io/confidential-containers/staged-images/kbs-grpc-as@sha256:b934de2a09be097d3bbfbc16f0664ea090b819baae10620aa5436213080d561b
+    # image: ghcr.io/confidential-containers/staged-images/kbs-grpc-as@sha256:b934de2a09be097d3bbfbc16f0664ea090b819baae10620aa5436213080d561b
+    image: local/kbs:patched
     environment:
       - RUST_LOG
     command: [

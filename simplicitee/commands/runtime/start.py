@@ -246,39 +246,39 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde=True, 
         )
 
         log.info("Calculating TDX measurements")
-        # metadata_file = create_tdx_config_for_measurement(vcpu, memory, step_ovmf, step_kernel, step_initrd, cmdline_for_measurement)
-        # measurements = calculate_tdx_measurement(metadata_file)
+        metadata_file = create_tdx_config_for_measurement(vcpu, memory, step_ovmf, step_kernel, step_initrd, cmdline_for_measurement)
+        measurements = calculate_tdx_measurement(metadata_file)
 
-        # tok = Cpu0Token.model_validate({
-        #     "ear.status": "affirming",
-        #     "ear.trustworthiness-vector": {"hardware": 2, "configuration": 2},
-        #     "ear.veraison.annotated-evidence": {
-        #         "tdx" : {
-        #             "quote": {
-        #                 "body": {
-        #                     "mr_td": f"{measurements.get('MRTD')}",
-        #                     "rtmr_1": f"{measurements.get('RTMR1')}",
-        #                     "rtmr_2": f"{measurements.get('RTMR2')}"
-        #                 }
-        #             }
-        #         }
-        #     }
-        # })
-        # tok_mgr = RegoResourcePolicyFile(SIMPLICITEE_RESOURCE_POLICY_FILE)
-        # tok_mgr.add_allow_for_resource(f"/{step_name}/keys/", tok)
+        tok = Cpu0Token.model_validate({
+            "ear.status": "affirming",
+            "ear.trustworthiness-vector": {"hardware": 2, "configuration": 2},
+            "ear.veraison.annotated-evidence": {
+                "tdx" : {
+                    "quote": {
+                        "body": {
+                            "mr_td": f"{measurements.get('MRTD')}",
+                            "rtmr_1": f"{measurements.get('RTMR1')}",
+                            "rtmr_2": f"{measurements.get('RTMR2')}"
+                        }
+                    }
+                }
+            }
+        })
+        tok_mgr = RegoResourcePolicyFile(SIMPLICITEE_RESOURCE_POLICY_FILE)
+        tok_mgr.add_allow_for_resource(f"/{step_name}/keys/", tok)
         
-        # # applying the new resource policy to the KBS
-        # log.info("Applying updated resource policy to KBS")
-        # kbs_cmd = [
-        #     kbs_client,
-        #     "--cert-file", kbs_cert,
-        #     "--url", kbs_url,
-        #     "config",
-        #     "--auth-private-key", auth_private_key,
-        #     "set-resource-policy",
-        #     "--policy-file", SIMPLICITEE_RESOURCE_POLICY_FILE
-        # ]
-        # execute_local_command(kbs_cmd, logger=log)
+        # applying the new resource policy to the KBS
+        log.info("Applying updated resource policy to KBS")
+        kbs_cmd = [
+            kbs_client,
+            "--cert-file", kbs_cert,
+            "--url", kbs_url,
+            "config",
+            "--auth-private-key", auth_private_key,
+            "set-resource-policy",
+            "--policy-file", SIMPLICITEE_RESOURCE_POLICY_FILE
+        ]
+        execute_local_command(kbs_cmd, logger=log)
 
         log.info(f"Starting VM with command: {qemu_command}")
         ssh_qemu_command = create_ssh_command(ssh_config_path, remote_host, [qemu_command], (None, None), test=False)
