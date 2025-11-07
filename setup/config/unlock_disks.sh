@@ -20,13 +20,16 @@ CDH_CFG="/opt/guest-conf/cdh.toml"
 
 CDH_KEY_DIR="/run/confidential-containers/cdh"
 
+# Path where the kernel cmdline is stored inside the VM
+KERNEL_CMDLINE="/tmp/cmdline.txt"
+
 LOG(){ printf '[%s] %s\n' "$(date -Iseconds)" "$*" >&2; }
 
 # ---------- helpers ----------
 get_cmd_arg() {
   # Usage: get_cmd_arg key ; returns value or empty
   local key="$1"
-  awk -v RS=' ' -v FS='=' -v K="$key" '$1==K{print $2}' /proc/cmdline 2>/dev/null || true
+  awk -v RS=' ' -v FS='=' -v K="$key" '$1==K{print $2}' $KERNEL_CMDLINE 2>/dev/null || true
 }
 
 ensure_dirs() {
@@ -130,7 +133,7 @@ if [ -z "$STEP_NAME" ]; then
 fi
 
 # Collect disk entries from cmdline
-mapfile -t DISK_TOKENS < <(tr ' ' '\n' </proc/cmdline | grep -E '^disk=')
+mapfile -t DISK_TOKENS < <(tr ' ' '\n' < $KERNEL_CMDLINE | grep -E '^disk=')
 if [ "${#DISK_TOKENS[@]}" -eq 0 ]; then
   LOG "FINISHED: No disk= entries found on cmdline; nothing to do"
   exit 0

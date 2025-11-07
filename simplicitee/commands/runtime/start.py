@@ -8,6 +8,7 @@ import logging
 import base64
 import tempfile
 import json
+import shlex
 
 from simplicitee.utils.ssh import *
 from simplicitee.utils.configuration_file import *
@@ -149,7 +150,7 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde=True, 
         step_initrd = os.path.join(step_folder_path, SIMPLICITEE_ENC_DIRECT_INITRD)
     else:
         qemu_direct_command = f" -kernel {remote_step_kernel} -initrd {remote_step_initrd} "
-        kernel_hashes_option = ""
+        kernel_hashes_option = ",kernel-hashes=on"
         qemu_append_command += f" root=/dev/sda1 rw\" "
         image_to_run = remote_step_image
         step_kernel = os.path.join(step_folder_path, SIMPLICITEE_DIRECT_KERNEL)
@@ -178,18 +179,16 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde=True, 
     elif hardware_type == "snp":
         log.info("Calculating SEV-SNP measurement")
         cpu_family = cfg.snp.cpu_family
-        log.info(f"Command line for measurement: '{cmdline_for_measurement}'")
         result = calculate_sev_measurment(vcpu, cpu_family, step_ovmf, step_kernel, step_initrd, cmdline_for_measurement, hardware_type)
-        log.info(f"SEV-SNP Measurement: {result}")
-        # convert the measurement to hex string
-        b64 = base64.b64encode(bytes.fromhex(result)).decode('utf-8')
-        log.info(f"SEV-SNP Measurement (base64): {b64}")
+        # # convert the measurement to hex string
+        # b64 = base64.b64encode(bytes.fromhex(result)).decode('utf-8')
+        log.info(f"SEV-SNP Measurement (base64): {result}")
         # provision resource file and kbs (update or new allow)
         tok = Cpu0Token.model_validate({
             "ear.status": "affirming",
             "ear.trustworthiness-vector": {"hardware": 2, "configuration": 2},
             "ear.veraison.annotated-evidence": {
-                "snp": {"measurement": f"{b64}"}
+                "snp": {"measurement": f"{result}"}
             }
         })
         tok_mgr = RegoResourcePolicyFile(SIMPLICITEE_RESOURCE_POLICY_FILE)
@@ -291,18 +290,54 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde=True, 
         log.error(f"Unsupported hardware type: {hardware_type}")
         return
 
+    # ensure the VM has the cmdline file written 
+    log.info(f"Storing the command line used to boot the VM in {SIMPLICITEE_KERNEL_CMDLINE_PATH} inside the VM (will retry until accepted)")
+    heredoc_delim = 'EOF_SIMPLICITEE'
+    heredoc_cmd = (
+        f"cat > {SIMPLICITEE_KERNEL_CMDLINE_PATH} <<'{heredoc_delim}'\n"
+        f"{cmdline_for_measurement}\n"
+        f"{heredoc_delim}"
+    )
+    echo_shell_cmd = [
+        "sh",
+        "-lc",
+        heredoc_cmd,
+    ]
+    echo_retry_timeout = 60
+    echo_retry_interval = 1
+    elapsed = 0
+    echo_succeeded = False
+    while elapsed < echo_retry_timeout:
+        try:
+            ssh_echo_command = create_ssh_command(ssh_config_path, remote_host, echo_shell_cmd, (cfg.vm.username, ip_address), test=True)
+            process = await execute_command(ssh_echo_command, stdin=False)
+            stdout, stderr = await process.communicate()
+            returncode = decode_ssh_returncode(ssh_echo_command, process.returncode)
+            out = decode_output(stdout, stderr, returncode, logger=None, success_msg="Command line stored successfully", failure_default_msg="Failed to store command line in the VM")
+            if out[1] == 0:
+                echo_succeeded = True
+                log.info("Echo command executed successfully inside VM")
+                break
+        except Exception as e:
+            log.debug(f"Attempt to write cmdline failed (elapsed {elapsed}s): {e}")
+
+        await asyncio.sleep(echo_retry_interval)
+        elapsed += echo_retry_interval
+    if not echo_succeeded:
+        log.error(f"Timeout ({echo_retry_timeout}s) waiting for VM to accept cmdline write")
+        return
+
     # Poll to check VM is ready (disks mounted and unlocked)
     log.info("Waiting for VM disks to be unlocked and mounted")
     poll_timeout = 30
     poll_interval = 1
-    unlock_log_path = "/run/unlock_disks.log"
     elapsed_time = 0
     disk_unlock_complete = False
     
     while elapsed_time < poll_timeout:
         try:
             # Check if the unlock_disks.log contains FINISHED
-            check_cmd = ["cat", unlock_log_path]
+            check_cmd = ["cat", SIMPLICITEE_UNLOCK_DISKS_LOG_PATH]
             ssh_check_command = create_ssh_command(ssh_config_path, remote_host, check_cmd, (cfg.vm.username, ip_address), test=True)
             process = await execute_command(ssh_check_command, stdin=False)
             stdout, stderr = await process.communicate()
@@ -341,6 +376,7 @@ def calculate_sev_measurment(vcpu, cpu_family, ovmf, kernel, initrd, cmdline, ha
     if hardware_type == "snp":
         command = [
             SIMPLICITEE_SNP_MEASUREMENT_TOOL,
+            "--output-format=base64",
             f"--mode={hardware_type}",
             f"--vcpus={vcpu}",
             f"--vcpu-type={cpu_family}",

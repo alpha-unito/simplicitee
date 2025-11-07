@@ -8,7 +8,9 @@ from simplicitee import *
 
 log = get_logger('simplicitee', level=logging.INFO)
 
-async def inspect_vm(step_name):
+async def inspect_vm(step_name, quiet=True):
+    if quiet:
+        log.setLevel(logging.CRITICAL)
     # check if the step folder and configuration file exist
     step_folder_path = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name)
     if not os.path.exists(step_folder_path):

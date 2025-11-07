@@ -43,12 +43,13 @@ async def teardown_vm(step_name, force=False):
             log.error("Failed to stop the VM.")
             return out, returncode
     # check if the VM is actually stopped by trying to execute a simple command
-    log.info("Verifying that the VM is stopped")
-    out, returncode = await execute_on_vm(step_name, ["ls"], test=True, quiet=True)
-    if returncode == 0:
-        log.error("VM is still running after shutdown command.")
-        return out, 1
-    log.info("VM stopped successfully")
+    if not force:
+        log.info("Verifying that the VM is stopped")
+        out, returncode = await execute_on_vm(step_name, ["ls"], test=True, quiet=True)
+        if returncode == 0:
+            log.error("VM is still running after shutdown command.")
+            return out, 1
+        log.info("VM stopped successfully")
 
     # update the configuration file to set the runtime status to stopped
     log.info("Updating configuration file to clean the runtime status")

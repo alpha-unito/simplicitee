@@ -57,3 +57,6 @@ SIMPLICITEE_KBS_CLIENT = os.path.join(SIMPLICITEE_TRUSTEE_FOLDER, "target", "rel
 SIMPLICITEE_AUTH_PRIVATE_KEY = os.path.join(SIMPLICITEE_TRUSTEE_FOLDER, "kbs", "config", "private.key")
 SIMPLICITEE_AUTH_PUBLIC_KEY = os.path.join(SIMPLICITEE_TRUSTEE_FOLDER, "kbs", "config", "public.key")
 SIMPLICITEE_KBS_CERT = os.path.join(SIMPLICITEE_ATTESTATION_FOLDER, "ca.crt")
+
+SIMPLICITEE_KERNEL_CMDLINE_PATH = "/tmp/cmdline.txt"
+SIMPLICITEE_UNLOCK_DISKS_LOG_PATH = "/run/unlock_disks.log"

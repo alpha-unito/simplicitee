@@ -26,7 +26,7 @@
       "description": "The MAC address to assign to the virtual machine."
     },
     "memory": {
-      "type": "int",
+      "type": "integer",
       "title": "Memory on the VM",
       "description": "The amount of memory in MB to allocate for the virtual machine."
     },
@@ -36,7 +36,7 @@
       "description": "The name of the SimpliciTEE step."
     },
     "vcpu": {
-      "type": "int",
+      "type": "integer",
       "title": "Number of vCPU on the VM",
       "description": "The number of virtual CPUs to allocate for to the virtual machine."
     }

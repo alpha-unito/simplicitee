@@ -20,8 +20,11 @@ from streamflow.log_handler import logger
 
 from simplicitee.commands.runtime.inspect import inspect_vm
 from simplicitee.commands.runtime.start import deploy_vm
-from simplicitee.commands.runtime.stop import execute_on_vm, teardown_vm
+from simplicitee.commands.runtime.stop import teardown_vm
+from simplicitee.commands.runtime.exec import create_process, execute_on_vm
 
+# async def wrap_execute_on_vm(step_name: str, command: str, test: bool = False, stdin: bool = False):
+#     return (await execute_on_vm(step_name=step_name, command=command, test=test, stdin=stdin))[0]
 
 class SimpliciTEEConnector(BaseConnector):
     def __init__(
@@ -76,7 +79,15 @@ class SimpliciTEEConnector(BaseConnector):
         self, service: str | None = None
     ) -> MutableMapping[str, AvailableLocation]:
         if self.location is None:
-            vm_info = await inspect_vm(self.step_name)
+            # vm_info = await inspect_vm(self.step_name)
+            vm_info = {
+                "hostname": f"{self.step_name}-vm",
+                "nproc": self.vcpu,
+                "memory_mb": self.memory,
+                "disks": {
+                    "/": 1024 * 1024 * 1024,  # Placeholder value; replace with actual disk size retrieval if needed
+                },
+            }
             self.location = {
                 self.step_name: AvailableLocation(
                     name=self.step_name,
@@ -102,18 +113,24 @@ class SimpliciTEEConnector(BaseConnector):
         self, command: MutableSequence[str], location: ExecutionLocation
     ) -> AsyncContextManager[StreamWrapper]:
         return SubprocessStreamReaderWrapperContextManager(
-            coro=execute_on_vm(
+            coro=create_process(
                 step_name=self.step_name, command=command, test=True, stdin=False
             )
+            # coro=wrap_execute_on_vm(
+            #     step_name=self.step_name, command=[utils.encode_command(" ".join(command), "sh")], test=True, stdin=False
+            # )
         )
 
     async def get_stream_writer(
         self, command: MutableSequence[str], location: ExecutionLocation
     ) -> AsyncContextManager[StreamWrapper]:
         return SubprocessStreamWriterWrapperContextManager(
-            coro=execute_on_vm(
+            coro=create_process(
                 step_name=self.step_name, command=command, test=True, stdin=True
             )
+            # coro=wrap_execute_on_vm(
+            #     step_name=self.step_name, command=[utils.encode_command(" ".join(command), "sh")], test=True, stdin=True
+            # )
         )
 
     async def run(
@@ -158,4 +175,4 @@ class SimpliciTEEConnector(BaseConnector):
 
     async def undeploy(self, external: bool) -> None:
         if not external:
-            await teardown_vm(step_name=self.step_name)
+            await teardown_vm(step_name=self.step_name,force=True)
