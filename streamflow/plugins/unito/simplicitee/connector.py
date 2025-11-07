@@ -3,18 +3,12 @@ from __future__ import annotations
 import asyncio
 import io
 import logging
-import shlex
 from collections.abc import MutableMapping, MutableSequence
-from contextlib import redirect_stdout
 from importlib.resources import files
-from typing import Any, cast
+from typing import AsyncContextManager, cast
 
-from simplicitee.commands.start import deploy_vm
-from simplicitee.commands.benchmark.boot import deploy_non_confidential_vm_test
-from simplicitee.commands.stop import create_process, execute_on_vm, teardown_vm
-from simplicitee.commands.inspect import inspect_vm
 from streamflow.core import utils
-from streamflow.core.data import StreamWrapperContextManager
+from streamflow.core.data import StreamWrapper
 from streamflow.core.deployment import ExecutionLocation
 from streamflow.core.scheduling import AvailableLocation, Hardware, Storage
 from streamflow.deployment.connector.base import BaseConnector
@@ -24,36 +18,53 @@ from streamflow.deployment.stream import (
 )
 from streamflow.log_handler import logger
 
+from simplicitee.commands.runtime.inspect import inspect_vm
+from simplicitee.commands.runtime.start import deploy_vm
+from simplicitee.commands.runtime.stop import execute_on_vm, teardown_vm
+
 
 class SimpliciTEEConnector(BaseConnector):
-
     def __init__(
-            self,
-            deployment_name: str,
-            config_dir: str,
-            luksPassword: str,
-            stepName: str,
-            transferBufferSize: int = 2 ** 16,
+        self,
+        deployment_name: str,
+        config_dir: str,
+        ipAddress: str,
+        macAddress: str,
+        memory: int,
+        stepName: str,
+        vcpu: int,
+        checkExisting: bool = True,
+        fde: bool = True,
+        transferBufferSize: int = 2**16,
     ):
         super().__init__(
             deployment_name=deployment_name,
             config_dir=config_dir,
             transferBufferSize=transferBufferSize,
         )
-        self.luksPassword: str = luksPassword
-        self.stepName: str = stepName
-        self.location : AvailableLocation | None = None
-        self.confidential : bool = True
+        self.check_existing: bool = checkExisting
+        self.fde: bool = fde
+        self.ip_address: str = ipAddress
+        self.mac_address: str = macAddress
+        self.memory: int = memory
+        self.vcpu: int = vcpu
+        self.step_name: str = stepName
+        self.location: AvailableLocation | None = None
 
     async def deploy(self, external: bool) -> None:
         if not external:
-            if self.confidential:
-                await deploy_vm(step_name=self.stepName, password=self.luksPassword)
-            else:
-                await deploy_non_confidential_vm_test(step_name=self.stepName)
+            await deploy_vm(
+                check_existing=self.check_existing,
+                fde=self.fde,
+                ip_address=self.ip_address,
+                mac_address=self.mac_address,
+                memory=self.memory,
+                vcpu=self.vcpu,
+                step_name=self.step_name,
+            )
 
     @classmethod
-    def get_schema(cls):
+    def get_schema(cls) -> str:
         return (
             files(__package__)
             .joinpath("schemas")
@@ -62,14 +73,13 @@ class SimpliciTEEConnector(BaseConnector):
         )
 
     async def get_available_locations(
-            self, service: str | None = None
+        self, service: str | None = None
     ) -> MutableMapping[str, AvailableLocation]:
         if self.location is None:
-            vm_info = await inspect_vm(self.stepName)
-            # logger.debug(f"VM Info: {vm_info}")
+            vm_info = await inspect_vm(self.step_name)
             self.location = {
-                self.stepName: AvailableLocation(
-                    name=self.stepName,
+                self.step_name: AvailableLocation(
+                    name=self.step_name,
                     deployment=self.deployment_name,
                     service=service,
                     hostname=vm_info["hostname"],
@@ -77,45 +87,48 @@ class SimpliciTEEConnector(BaseConnector):
                         cores=vm_info["nproc"],
                         memory=vm_info["memory_mb"],
                         storage={
-                            "/": Storage(
-                                mount_point="/",
-                                size=vm_info["disk_size"],
+                            mount: Storage(
+                                mount_point=mount,
+                                size=size,
                             )
-                        }
+                            for mount, size in vm_info["disks"].items()
+                        },
                     ),
                 )
             }
         return self.location
 
     async def get_stream_reader(
-            self,
-            command: MutableSequence[str],
-            location: ExecutionLocation,
-    ) -> StreamWrapperContextManager:
+        self, command: MutableSequence[str], location: ExecutionLocation
+    ) -> AsyncContextManager[StreamWrapper]:
         return SubprocessStreamReaderWrapperContextManager(
-            coro=create_process(step_name=self.stepName, command=command, test=True, stdin=False)
+            coro=execute_on_vm(
+                step_name=self.step_name, command=command, test=True, stdin=False
+            )
         )
 
     async def get_stream_writer(
-            self, command: MutableSequence[str], location: ExecutionLocation
-    ) -> StreamWrapperContextManager:
+        self, command: MutableSequence[str], location: ExecutionLocation
+    ) -> AsyncContextManager[StreamWrapper]:
         return SubprocessStreamWriterWrapperContextManager(
-            coro=create_process(step_name=self.stepName, command=command, test=True, stdin=True)
+            coro=execute_on_vm(
+                step_name=self.step_name, command=command, test=True, stdin=True
+            )
         )
 
     async def run(
-            self,
-            location: ExecutionLocation,
-            command: MutableSequence[str],
-            environment: MutableMapping[str, str] = None,
-            workdir: str | None = None,
-            stdin: int | str | None = None,
-            stdout: int | str = asyncio.subprocess.STDOUT,
-            stderr: int | str = asyncio.subprocess.STDOUT,
-            capture_output: bool = False,
-            timeout: int | None = None,
-            job_name: str | None = None,
-    ) -> tuple[Any | None, int] | None:
+        self,
+        location: ExecutionLocation,
+        command: MutableSequence[str],
+        environment: MutableMapping[str, str] | None = None,
+        workdir: str | None = None,
+        stdin: int | str | None = None,
+        stdout: int | str = asyncio.subprocess.STDOUT,
+        stderr: int | str = asyncio.subprocess.STDOUT,
+        capture_output: bool = False,
+        timeout: int | None = None,
+        job_name: str | None = None,
+    ) -> tuple[str, int] | None:
         command = utils.create_command(
             self.__class__.__name__,
             command,
@@ -125,31 +138,24 @@ class SimpliciTEEConnector(BaseConnector):
             stdout,
             stderr,
         )
-        # if logger.isEnabledFor(logging.DEBUG):
-        #     logger.debug(
-        #         f"Executing command: {command}"
-        #     )
-        command = utils.encode_command(command, 'sh')
-        if capture_output:
-            if isinstance(command, list):
-                command = " ".join(shlex.quote(arg) for arg in command)
-            decoded, return_code = await execute_on_vm(
-                step_name=self.stepName,
-                command=["sh", "-c", f"'{command}'"],
-                test=True,
-                quiet=False,
-                stdin=False)
-            return cast(io.StringIO, decoded), return_code
-        else:
-            # logger.debug(f"COMMAND SF2: {command}")
-            await execute_on_vm(
-                step_name=self.stepName,
-                command=["sh", "-c", f"'{command}'"],
-                test=True,
-                quiet=False,
-                stdin=False)
-            return None
+        if logger.isEnabledFor(logging.DEBUG):
+            logger.debug(
+                "EXECUTING command {command} on {location} {job}".format(
+                    command=command,
+                    location=location,
+                    job=f"for job {job_name}" if job_name else "",
+                )
+            )
+        command = utils.encode_command(command, "sh")
+        decoded, return_code = await execute_on_vm(
+            step_name=self.step_name,
+            command=["sh", "-c", f"'{command}'"],
+            test=True,
+            quiet=False,
+            stdin=False,
+        )
+        return (cast(io.StringIO, decoded), return_code) if capture_output else None
 
     async def undeploy(self, external: bool) -> None:
         if not external:
-            await teardown_vm(step_name=self.stepName)
+            await teardown_vm(step_name=self.step_name)

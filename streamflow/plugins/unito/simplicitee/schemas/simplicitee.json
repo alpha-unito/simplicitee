@@ -3,20 +3,50 @@
   "$id": "https://streamflow.di.unito.it/schemas/plugins/simplicitee/simplicitee.json",
   "type": "object",
   "properties": {
-    "luksPassword": {
+    "checkExisting": {
+      "type": "boolean",
+      "title": "Check boot components existence",
+      "description": "Check if boot components exist on the remote VM.",
+      "default": "True"
+    },
+    "fde": {
+      "type": "boolean",
+      "title": "Full Disk Encryption",
+      "description": "Enable or disable Full Disk Encryption on the virtual machine main disk.",
+      "default": "True"
+    },
+    "ipAddress": {
       "type": "string",
-      "title": "LUKS password",
-      "description": "The password used for disk encryption with LUKS"
+      "title": "IP Address",
+      "description": "The IP address to assign to the virtual machine."
+    },
+    "macAddress": {
+      "type": "string",
+      "title": "MAC Address",
+      "description": "The MAC address to assign to the virtual machine."
+    },
+    "memory": {
+      "type": "int",
+      "title": "Memory on the VM",
+      "description": "The amount of memory in MB to allocate for the virtual machine."
     },
     "stepName": {
       "type": "string",
       "title": "Step name",
-      "description": "The name of the Virtual Machine that will execute this step"
+      "description": "The name of the SimpliciTEE step."
+    },
+    "vcpu": {
+      "type": "int",
+      "title": "Number of vCPU on the VM",
+      "description": "The number of virtual CPUs to allocate for to the virtual machine."
     }
   },
   "required": [
-    "luksPassword",
-    "stepName"
+    "ipAddress",
+    "macAddress",
+    "memory",
+    "stepName",
+    "vcpu"
   ],
   "additionalProperties": false
 }
