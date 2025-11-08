@@ -167,6 +167,25 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde=True, 
 
     if hardware_type == "nocc":
         log.info("Deploying VM in no-CC mode")
+        # For no-CC mode we create a minimal, unconstrained allow block so the
+        # KBS can serve keys for this step. This block only matches the
+        # resource-path and contains no attestation constraints.
+        tok_mgr = RegoResourcePolicyFile(SIMPLICITEE_RESOURCE_POLICY_FILE)
+        tok_mgr.add_allow_for_resource(f"/{step_name}/keys/", None)
+
+        # applying the new resource policy to the KBS (same pattern as other modes)
+        log.info("Applying updated resource policy to KBS")
+        kbs_cmd = [
+            kbs_client,
+            "--cert-file", kbs_cert,
+            "--url", kbs_url,
+            "config",
+            "--auth-private-key", auth_private_key,
+            "set-resource-policy",
+            "--policy-file", SIMPLICITEE_RESOURCE_POLICY_FILE
+        ]
+        execute_local_command(kbs_cmd, logger=log)
+
         qemu_command = f"{hypervisor} -enable-kvm -machine q35 -m {memory}M -smp {vcpu} -device virtio-scsi-pci,id=scsi0 -drive if=none,format=qcow2,file={image_to_run},id=root_disk -device scsi-hd,drive=root_disk,bootindex=1 {qemu_disk_command} -netdev bridge,id=vmnic,br=virbr0 -device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic,romfile=,mac={mac_address} -display none -daemonize -bios {remote_step_ovmf} {qemu_direct_command} {qemu_append_command}"
         log.info(f"Starting VM with command: {qemu_command}")
         ssh_qemu_command = create_ssh_command(ssh_config_path, remote_host, qemu_command.split(" "), (None, None), test=False)
@@ -180,10 +199,7 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde=True, 
         log.info("Calculating SEV-SNP measurement")
         cpu_family = cfg.snp.cpu_family
         result = calculate_sev_measurment(vcpu, cpu_family, step_ovmf, step_kernel, step_initrd, cmdline_for_measurement, hardware_type)
-        # # convert the measurement to hex string
-        # b64 = base64.b64encode(bytes.fromhex(result)).decode('utf-8')
         log.info(f"SEV-SNP Measurement (base64): {result}")
-        # provision resource file and kbs (update or new allow)
         tok = Cpu0Token.model_validate({
             "ear.status": "affirming",
             "ear.trustworthiness-vector": {"hardware": 2, "configuration": 2},
@@ -349,6 +365,10 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde=True, 
                     log.info("Disk unlock completed successfully")
                     disk_unlock_complete = True
                     break
+                if "ERROR" in output:
+                    log.error("Error encountered during disk unlock inside the VM.")
+                    log.error(f"Details of the log {SIMPLICITEE_UNLOCK_DISKS_LOG_PATH}:\n{output}")
+                    return
             
             # Wait before next poll
             await asyncio.sleep(poll_interval)

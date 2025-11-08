@@ -8,7 +8,7 @@ from simplicitee.utils.configuration_file import *
 from simplicitee.utils import get_logger
 log = get_logger('simplicitee', level=logging.INFO)
 
-def init(ssh_config_path, host_name, home_folder, hardware_type, hypervisor="/usr/local/bin/qemu-system-x86_64", step_name="", hardware_opts={}):
+def init(ssh_config_path, host_name, home_folder, hardware_type, hypervisor="/usr/bin/qemu-system-x86_64", step_name="", hardware_opts={}):
     """
     Initialize a new configuration file in the SIMPLICITEE_STEPS_FOLDER.
 

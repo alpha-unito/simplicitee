@@ -154,10 +154,8 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-Type=oneshot
-ExecStartPre=/bin/sh -c 'while [ ! -f /tmp/cmdline.txt ]; do sleep 1; done'
-ExecStart=/bin/bash /opt/guest-conf/unlock_disks.sh
-RemainAfterExit=yes
+Type=simple
+ExecStart=/bin/bash -c 'while [ ! -f /tmp/cmdline.txt ]; do sleep 1; done; exec /opt/guest-conf/unlock_disks.sh'
 StandardOutput=append:/run/unlock_disks.log
 StandardError=append:/run/unlock_disks.log
 

@@ -1,6 +1,6 @@
 #cloud-config
 preserve_hostname: false
-package_update: false
+package_update: true
 ssh_pwauth: false
 hostname: __HOSTNAME__
 
@@ -8,12 +8,11 @@ users:
   - name: __USERNAME__
     shell: /bin/bash
     lock_passwd: __BOOL_PASSWORD__
-    plain_text_passwd: __PASSWORD__
+    plain_text_passwd: "__PASSWORD__"
     sudo: "ALL=(ALL) NOPASSWD:ALL"
     ssh_authorized_keys:
       - __SSH_KEY__
 
-# Write a MAC-agnostic netplan that uses DHCP and identifies by MAC
 write_files:
   - path: /etc/netplan/01-mac-agnostic.yaml
     permissions: "0644"
@@ -29,117 +28,65 @@ write_files:
             dhcp6: false
             optional: true
             dhcp-identifier: mac
-  # Stop cloud-init from managing networking on future boots
+
   - path: /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg
     permissions: "0644"
     content: |
       network: {config: disabled}
 
+  - path: /root/install_1000_genome_binaries.sh
+    permissions: '0755'
+    content: |
+      #!/bin/bash
+      set -e
+      SCRIPT_DIRECTORY="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null 2>&1 && pwd )"
+      URL="https://zenodo.org/records/12523000/files/1000-genome.zip"
+      ZIP_FILE="1000-genome.zip"
+      INNER_PATH="1000-genome/cpp-applications"
+
+      curl -L -o "$SCRIPT_DIRECTORY/$ZIP_FILE" "$URL"
+      unzip "$SCRIPT_DIRECTORY/$ZIP_FILE" "$INNER_PATH/*" -d "$SCRIPT_DIRECTORY"
+      mv "$SCRIPT_DIRECTORY/$INNER_PATH" "$SCRIPT_DIRECTORY/"
+      rm -r "$SCRIPT_DIRECTORY/1000-genome"
+      rm "$SCRIPT_DIRECTORY/$ZIP_FILE"
+
+      cd "$SCRIPT_DIRECTORY/cpp-applications"
+      mkdir -p build && cd build
+      cmake ..
+      make
+
 bootcmd:
-  # Remove any MAC-pinned configs and stale leases once
   - rm -f /etc/netplan/50-cloud-init.yaml /etc/udev/rules.d/70-persistent-net.rules || true
   - rm -f /var/lib/dhcp/*.leases /var/lib/NetworkManager/*-leases || true
-  # (optional) ensure unique identity when cloning later
   - rm -f /etc/machine-id && systemd-machine-id-setup
 
+packages:
+  - sed
+  - tar
+  - gzip
+  - gawk
+  - unzip
+  - bsdmainutils
+  - grep
+  - cmake
+  - make
+  - python3
+  - python3-numpy
+  - python3-matplotlib
+  - libboost-all-dev
+  - libcurl4-openssl-dev
+  - libarchive-dev
+  - curl
+  - build-essential
+
 runcmd:
+  - mkdir -p /home/__USERNAME__
+  - chown __USERNAME__:__USERNAME__ /home/__USERNAME__
+  - cp /root/install_1000_genome_binaries.sh /home/__USERNAME__/install_1000_genome_binaries.sh
+  - chown __USERNAME__:__USERNAME__ /home/__USERNAME__/install_1000_genome_binaries.sh
   - netplan generate
   - netplan apply
+  - sudo -u __USERNAME__ bash /home/__USERNAME__/install_1000_genome_binaries.sh
+  - rm /home/__USERNAME__/install_1000_genome_binaries.sh
   - echo "Completed. Shutting down the VM"
   - shutdown -h now
-
-# packages:
-#   - sed
-#   - tar
-#   - gzip
-#   - gawk
-#   - unzip
-#   - bsdmainutils
-#   - grep
-#   - cmake
-#   - make
-#   - python3
-#   - python3-numpy
-#   - python3-matplotlib
-#   - libboost-all-dev
-#   - libcurl4-openssl-dev
-#   - libarchive-dev
-
-# write_files:
-#   - path: /home/ubuntu/download_data.sh
-#     permissions: '0755'
-#     owner: ubuntu:ubuntu
-#     content: |
-#       #!/bin/bash
-#       # Download the workflow input data from the Pegasus 1000Genomes Workflow GitHub repository.
-#       SCRIPT_DIRECTORY="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null 2>&1 && pwd )"
-
-#       mkdir -p "${SCRIPT_DIRECTORY}/data/20130502/sifting"
-#       mkdir -p "${SCRIPT_DIRECTORY}/data/populations"
-
-#       wget -O "${SCRIPT_DIRECTORY}/data/20130502/columns.txt" \
-#         https://raw.githubusercontent.com/pegasus-isi/1000genome-workflow/master/data/20130502/columns.txt
-
-#       for i in {1..10}
-#       do
-#         wget -O "${SCRIPT_DIRECTORY}/data/20130502/ALL.chr${i}.250000.vcf.gz" \
-#           https://github.com/pegasus-isi/1000genome-workflow/raw/master/data/20130502/ALL.chr${i}.250000.vcf.gz
-#         wget -O "${SCRIPT_DIRECTORY}/data/20130502/sifting/ALL.chr${i}.phase3_shapeit2_mvncall_integrated_v5.20130502.sites.annotation.vcf.gz" \
-#           https://ftp.1000genomes.ebi.ac.uk/vol1/ftp/release/20130502/supporting/functional_annotation/filtered/ALL.chr${i}.phase3_shapeit2_mvncall_integrated_v5.20130502.sites.annotation.vcf.gz
-#       done
-
-#       for pop in "AFR" "ALL" "AMR" "EAS" "EUR" "GBR" "SAS"; do
-#         wget -O "${SCRIPT_DIRECTORY}/data/populations/${pop}" \
-#           https://raw.githubusercontent.com/pegasus-isi/1000genome-workflow/master/data/populations/${pop}
-#       done
-
-#       # Uncompress all .gz files in data/20130502/
-#       for f in "${SCRIPT_DIRECTORY}/data/20130502/"*.gz; do
-#         [ -e "$f" ] || continue
-#         gunzip -c "$f" > "${f%.gz}"
-#       done
-
-#       # Uncompress all .gz files in data/20130502/sifting/
-#       for f in "${SCRIPT_DIRECTORY}/data/20130502/sifting/"*.gz; do
-#         [ -e "$f" ] || continue
-#         gunzip -c "$f" > "${f%.gz}"
-#       done
-
-#   - path: /home/ubuntu/install_1000_genome_binaries.sh
-#     permissions: '0755'
-#     owner: ubuntu:ubuntu
-#     content: |
-#       #!/bin/bash
-#       SCRIPT_DIRECTORY="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null 2>&1 && pwd )"
-#       URL="https://zenodo.org/records/12523000/files/1000-genome.zip"
-#       ZIP_FILE="1000-genome.zip"
-#       INNER_PATH="1000-genome/cpp-applications"
-
-#       # Download the zip file
-#       curl -L -o "$SCRIPT_DIRECTORY/$ZIP_FILE" "$URL"
-
-#       # Unzip only cpp-applications from the zip
-#       unzip "$SCRIPT_DIRECTORY/$ZIP_FILE" "$INNER_PATH/*" -d "$SCRIPT_DIRECTORY"
-
-#       # Move cpp-applications to script directory root
-#       mv "$SCRIPT_DIRECTORY/$INNER_PATH" "$SCRIPT_DIRECTORY/"
-
-#       # Clean up
-#       rm -r "$SCRIPT_DIRECTORY/1000-genome"
-#       rm "$SCRIPT_DIRECTORY/$ZIP_FILE"
-
-#       # Build the components
-#       cd "$SCRIPT_DIRECTORY/cpp-applications"
-#       mkdir build && cd build
-#       cmake ..
-#       make
-
-
-# runcmd:
-#   - echo "Running post-install script"
-#   - sudo -u ubuntu bash /home/ubuntu/download_data.sh
-#   - rm /home/ubuntu/download_data.sh
-#   - sudo -u ubuntu bash /home/ubuntu/install_1000_genome_binaries.sh
-#   - rm /home/ubuntu/install_1000_genome_binaries.sh
-#   - echo "Completed. Shutting down the VM"
-#   - shutdown -h now

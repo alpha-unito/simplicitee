@@ -101,7 +101,7 @@ def run_vm_and_wait(qcow2_image, seed_iso, ncpu, memory):
 
     return log_path
 
-def prepare_image(step_name, ncpu, memory, hostname, username, ssh_key, password=None):
+def prepare_image(step_name, ncpu, memory, hostname, username, ssh_key, password=None, proceed_prompt=True):
     """
     Prepare a cloud-init image and launch a VM.
 
@@ -121,11 +121,12 @@ def prepare_image(step_name, ncpu, memory, hostname, username, ssh_key, password
 
     # Ask confirm to continue remembering that user_data can be modified
     log.info(f"Preparing cloud-init image in step '{step_name}' with image at '{image}'")
-    log.info(f"Make sure to review and modify {user_data} file if needed before proceeding.")
-    proceed = input("Do you want to continue? (y/n): ").strip().lower()
-    if proceed != 'y':
-        log.info("Operation cancelled by user.")
-        return
+    if proceed_prompt:
+        log.info(f"Make sure to review and modify {user_data} file if needed before proceeding.")
+        proceed = input("Do you want to continue? (y/n): ").strip().lower()
+        if proceed != 'y':
+            log.info("Operation cancelled by user.")
+            return
 
     # Check if image exists
     if not os.path.exists(image):

@@ -95,12 +95,29 @@ class RegoResourcePolicyFile:
 
     # ---------- public API ----------
 
-    def add_allow_for_resource(self, resource: str, cpu0: Cpu0Token) -> None:
+    def add_allow_for_resource(self, resource: str, cpu0: Optional[Cpu0Token] = None) -> None:
+        """
+        Add an allow block for `resource`.
+
+        If `cpu0` is provided, a constrained allow block is rendered using
+        `_render_allow_block`. If `cpu0` is None, append a minimal unconstrained
+        allow block which only matches the resource path (useful for no-CC /
+        non-attested VMs).
+        """
         # Remove existing allow block for this resource if it exists
         self.remove_allow_for_resource(resource)
-        
+
         text = self._read()
-        block = self._render_allow_block(resource, cpu0)
+        if cpu0 is None:
+            # Minimal unconstrained allow block
+            block = (
+                f'allow if {{\n'
+                f'  contains(data["resource-path"], "{self._rego_str(resource)}")\n'
+                f'}}'
+            )
+        else:
+            block = self._render_allow_block(resource, cpu0)
+
         if not text.endswith("\n"):
             text += "\n"
         text += "\n" + block + "\n"
