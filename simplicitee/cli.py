@@ -81,11 +81,12 @@ def clean(step_name, local=False, remote=True):
 @click.option('--copy_tool', default="scp", help="Tool to use for copying files. Can be 'scp' or 'rsync'. Default is 'scp'.")
 @click.option('--plain_image', default=False, is_flag=True, help="Whether to move the plain image.")
 @click.option('--enc_image', default=True, is_flag=True, help="Whether to move the encrypted image and associated files.")
-def move(step_name, copy_tool="scp", plain_image=False, enc_image=True):
+@click.option('--disks', default=True, is_flag=True, help="Whether to move the data disks.")
+def move(step_name, copy_tool="scp", plain_image=False, enc_image=True, disks=True):
     """
     Move the VM image on the remote machine.
     """
-    asyncio.run(move_command(step_name, copy_tool=copy_tool, plain_image=plain_image, enc_image=enc_image))
+    asyncio.run(move_command(step_name, copy_tool=copy_tool, plain_image=plain_image, enc_image=enc_image, disks=disks))
 
 @stee.command(name='start')
 @click.argument('step_name', required=True)

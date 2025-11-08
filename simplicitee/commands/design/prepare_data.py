@@ -88,6 +88,9 @@ def prepare_data(step_name, data_file=None):
         remote_mount = "/mnt/disk1"
         files = ["/path/to/file1", "/path/to/dir"]
         type = "integrity"  # or "plain" or "confidential"
+        # Optional per-disk overhead. Can be a fractional value (e.g. 0.2 for 20%)
+        # or a percentage string (e.g. "20%"). If omitted, default 0.2 (20%) is used.
+        overhead = 0.15
     
     Returns:
         int: 0 on success, 1 on failure
@@ -213,10 +216,61 @@ def prepare_data(step_name, data_file=None):
                 log.error(f"Failed to calculate size for {file_path}: {e}")
                 return 1
         
-        # Add 20% overhead + 100MB for filesystem overhead
-        required_size = int(total_size * 1.2) + (100 * 1024 * 1024)
-        log.info(f"Total data size: {total_size} bytes")
-        log.info(f"Required image size (with overhead): {required_size} bytes")
+        # Determine overhead to apply: per-disk TOML `overhead` if present,
+        # otherwise default to 20%.
+            # Two-component overhead calculation
+            # Component A (calculated): a base percent of the data+fs-overhead
+            #   base_percent = 5% (0.05). If integrity is requested, add another 5%.
+            #   component_a = (total_size + fs_overhead) * base_percent
+            # Component B (TOML): a fraction specified in TOML (e.g. 0.2 or "20%")
+            #   component_b = component_a * toml_fraction
+            # Total required size = total_size + fs_overhead + component_a + component_b
+
+            fs_overhead = 100 * 1024 * 1024
+            total_base = total_size + fs_overhead
+
+            base_percent = 0.05
+            if disk_type == 'integrity':
+                base_percent += 0.05
+
+            component_a = total_base * base_percent
+
+            # Parse TOML-provided secondary fraction (applies to component_a).
+            default_toml_frac = 0.20
+            toml_frac = default_toml_frac
+            if 'overhead' in disk_spec:
+                raw = disk_spec['overhead']
+                try:
+                    if isinstance(raw, str) and raw.strip().endswith('%'):
+                        toml_frac = float(raw.strip().rstrip('%')) / 100.0
+                    else:
+                        toml_frac = float(raw)
+                except Exception:
+                    log.warning(f"Invalid overhead value for disk '{disk_name}': {raw}. Using default {default_toml_frac}")
+                    toml_frac = default_toml_frac
+
+            if toml_frac < 0:
+                log.warning(f"Negative TOML overhead for disk '{disk_name}' not allowed. Using 0.")
+                toml_frac = 0.0
+
+            component_b = component_a * toml_frac
+
+            required_size = int(total_base + component_a + component_b)
+
+            log.info(f"Total data size (files): {total_size} bytes")
+            log.info(f"Filesystem overhead: {fs_overhead} bytes")
+            log.info(f"Base percent applied: {base_percent * 100}% -> component A: {int(component_a)} bytes")
+            log.info(f"TOML fraction applied to component A: {toml_frac * 100}% -> component B: {int(component_b)} bytes")
+
+            # Align required size to 1 MiB boundary to avoid device/sector alignment
+            # errors when formatting/using the block device (cryptsetup/qemu-nbd).
+            alignment = 1024 * 1024  # 1 MiB
+            if required_size % alignment != 0:
+                aligned_size = ((required_size + alignment - 1) // alignment) * alignment
+                log.info(f"Rounding required size up from {required_size} to {aligned_size} bytes for 1 MiB alignment")
+                required_size = aligned_size
+
+            log.info(f"Required image size (final, aligned): {required_size} bytes")
         
         # Define disk-specific paths
         disk_img = os.path.join(step_folder, f"{disk_name}.qcow2")
@@ -247,7 +301,7 @@ def prepare_data(step_name, data_file=None):
             if disk_type == "plain":
                 # No encryption - just create filesystem directly
                 log.info("[3/6] Creating ext4 filesystem (no encryption)...")
-                execute_local_command(["mkfs.ext4", "-L", f"{disk_name}fs", nbd_device], logger=log)
+                execute_local_command(["mkfs.ext4", "-c", "5", "-J", "size=16", "-L", f"{disk_name}fs", nbd_device], logger=log)
                 
                 # Get filesystem UUID
                 log.info("Reading filesystem UUID...")
@@ -277,7 +331,7 @@ def prepare_data(step_name, data_file=None):
                 luks_cmd = [
                     "cryptsetup", "luksFormat", "--type", "luks2",
                     "--cipher", "aes-xts-plain64", "--key-size", "256",
-                    "--batch-mode"
+                    "--batch-mode", "--sector-size", "4096"
                 ]
                 
                 if use_integrity:

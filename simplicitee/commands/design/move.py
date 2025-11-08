@@ -7,9 +7,9 @@ from simplicitee import *
 from simplicitee.utils import get_logger
 log = get_logger('simplicitee', level=logging.INFO)
 
-async def move(step_name, copy_tool="scp", plain_image=False, enc_image=True):
-    if not plain_image and not enc_image:
-        log.error("At least one of plain_image or enc_image must be moved.")
+async def move(step_name, copy_tool="scp", plain_image=False, enc_image=True, disks=True):
+    if not plain_image and not enc_image and not disks:
+        log.error("At least one of plain_image, enc_image, or disks must be moved.")
         return
     
     # check if the step folder and configuration file exist
@@ -44,13 +44,6 @@ async def move(step_name, copy_tool="scp", plain_image=False, enc_image=True):
     remote_step_enc_image = os.path.join(remote_step_folder, SIMPLICITEE_ENC_IMAGE_NAME)
     remote_step_enc_kernel = os.path.join(remote_step_folder, SIMPLICITEE_ENC_DIRECT_KERNEL)
     remote_step_enc_initrd = os.path.join(remote_step_folder, SIMPLICITEE_ENC_DIRECT_INITRD)
-    
-    # remote_step_enc_data = os.path.join(remote_step_folder, SIMPLICITEE_ENC_DATA_NAME)
-
-    # check if the OVMF file exists
-    if not os.path.exists(ovmf_file_path):
-        log.error(f"OVMF file does not exist: {ovmf_file_path}")
-        return
 
     # create the remote directory for the step
     log.info(f"Creating step directory in the remote location: {remote_step_folder}")
@@ -62,17 +55,22 @@ async def move(step_name, copy_tool="scp", plain_image=False, enc_image=True):
     if out[1]: return
 
     # in any case move the OVMF file
-    log.info(f"Copying OVMF file to the remote location: {remote_step_ovmf}")
-    copy_command = create_copy_remote_command(cfg.remote_config.ssh_config_path, cfg.remote_config.ssh_hostname, ovmf_file_path, remote_step_ovmf, copy_tool=copy_tool, vm_user_ip=(None, None), test=False)
-    log.info(copy_command)
-    process = await execute_command(copy_command, stdin=False)
-    stdout, stderr = await process.communicate()
-    if copy_tool == "scp":
-        returncode = decode_ssh_returncode(copy_command, process.returncode)
-    else:
-        returncode = process.returncode
-    out = decode_output(stdout, stderr, returncode, logger=log, success_msg=f"OVMF file copied successfully in {remote_step_ovmf}.", failure_default_msg="Unknown error during remote directory creation.")
-    if out[1]: return
+    if enc_image or plain_image:
+        # check if the OVMF file exists
+        if not os.path.exists(ovmf_file_path):
+            log.error(f"OVMF file does not exist: {ovmf_file_path}")
+            return
+        log.info(f"Copying OVMF file to the remote location: {remote_step_ovmf}")
+        copy_command = create_copy_remote_command(cfg.remote_config.ssh_config_path, cfg.remote_config.ssh_hostname, ovmf_file_path, remote_step_ovmf, copy_tool=copy_tool, vm_user_ip=(None, None), test=False)
+        log.info(copy_command)
+        process = await execute_command(copy_command, stdin=False)
+        stdout, stderr = await process.communicate()
+        if copy_tool == "scp":
+            returncode = decode_ssh_returncode(copy_command, process.returncode)
+        else:
+            returncode = process.returncode
+        out = decode_output(stdout, stderr, returncode, logger=log, success_msg=f"OVMF file copied successfully in {remote_step_ovmf}.", failure_default_msg="Unknown error during remote directory creation.")
+        if out[1]: return
 
     # if plain_image is True, move the plain image
     if plain_image:
@@ -182,7 +180,7 @@ async def move(step_name, copy_tool="scp", plain_image=False, enc_image=True):
         if out[1]: return
 
     # move the disks if any
-    if cfg.disks:
+    if cfg.disks and disks:
         for disk_entry in cfg.disks:
             disk_path = os.path.join(step_folder_path, disk_entry.name + ".qcow2")
             remote_disk_path = os.path.join(remote_step_folder, disk_entry.name + ".qcow2")

@@ -9,6 +9,11 @@ log = get_logger('simplicitee', level=logging.INFO)
 
 async def teardown_vm(step_name, force=False):
     step_folder_path = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name)
+    if not os.path.exists(step_folder_path):
+        log.error(f"Step folder does not exist: {step_folder_path}")
+        return
+    
+    # load the configuration file
     conf_file_path = os.path.join(step_folder_path, SIMPLICITEE_STEP_CONF_FILENAME)
     mgr = ConfigManager(conf_file_path)
     cfg = mgr.load()
@@ -76,9 +81,3 @@ def find_vm_process_cmd(step_name, cfg):
 
 def kill_process_cmd(pid):
     return f"kill -9 {pid}"
-
-# async def test_command(step_name):
-#     command = ['sh', '-c', 'echo dGVzdCAtZSAnL3RtcC9zdHJlYW1mbG93JyAmJiByZWFkbGluayAtZiAnL3RtcC9zdHJlYW1mbG93JyAyPiYx | base64 -d | sh']
-#     command = ['sh', '-c', 'echo dGVzdCAtZSAnL3RtcC9zdHJlYW1mbG93JyAmJiByZWFkbGluayAtZiAnL3RtcC9zdHJlYW1mbG93JyAyPiYx | base64 -d | sh']
-#     print(f"Testing command execution on VM... {command}")
-#     return await execute_on_vm(step_name, command, test=True, quiet=False, stdin=False)
