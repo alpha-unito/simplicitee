@@ -10,7 +10,9 @@ from simplicitee.commands.design.clean import clean as clean_command
 from simplicitee.commands.runtime.start import deploy_vm as deploy_vm_command
 from simplicitee.commands.runtime.stop import teardown_vm as teardown_vm_command
 from simplicitee.commands.runtime.exec import execute_on_vm as execute_on_vm_command
+from simplicitee.commands.runtime.attach import attach as attach_command
 from simplicitee.commands.runtime.inspect import inspect_vm as inspect_vm_command
+from simplicitee.commands.runtime.status import status as status_command
 
 @click.group()
 def stee():
@@ -126,6 +128,14 @@ def execute_on_vm(step_name, command, test=False, quiet=False, stdin=False):
     """
     sys.exit(asyncio.run(execute_on_vm_command(step_name, command, test=test, quiet=quiet, stdin=stdin)))
 
+@stee.command(name="attach")
+@click.argument('step_name', required=True)
+def attach_vm(step_name):
+    """
+    Attach the local terminal to the VM for `step_name` via SSH (interactive session).
+    """
+    sys.exit(asyncio.run(attach_command(step_name)))
+
 @stee.command(name="inspect")
 @click.argument('step_name', required=True)
 def inspect_vm(step_name):
@@ -135,5 +145,14 @@ def inspect_vm(step_name):
     vm_info = asyncio.run(inspect_vm_command(step_name))
     return vm_info
 
+@stee.command(name="status")
+@click.argument('step_name', required=False)
+@click.option('--check_remote', default=False, is_flag=True, help="Whether to check the remote host for running VM processes.")
+def status(step_name=None, check_remote=False):
+    """
+    Check the status of a specific step or of all steps.
+    """
+    asyncio.run(status_command(sn=step_name, check_remote=check_remote))
+    
 if __name__ == '__main__':
     stee()

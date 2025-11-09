@@ -12,11 +12,11 @@ workflows:
 deployments:
   rosa:
     type: unito.simplicitee
-    workdir: /home/ufde/test
+    workdir: /home/ubuntu/test
     config:
-      stepName: "d"
-      vcpu: 4
-      memory: 8192
-      ipAddress: "192.168.122.100" 
+      stepName: "ind_SNP"
+      vcpu: 8
+      memory: 4096
+      ipAddress: "192.168.122.100"
       macAddress: "52:54:00:12:34:56"
       checkExisting: false

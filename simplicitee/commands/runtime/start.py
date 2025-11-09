@@ -349,7 +349,6 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde=True, 
     poll_interval = 1
     elapsed_time = 0
     disk_unlock_complete = False
-    
     while elapsed_time < poll_timeout:
         try:
             # Check if the unlock_disks.log contains FINISHED

@@ -39,7 +39,7 @@ def create_process(step_name, command, test=True, quiet=False, stdin=False):
     ssh_cmd = create_ssh_command(ssh_config_path, remote_host, command, (vm_username, vm_ip), test=test)
     return execute_command(ssh_cmd, stdin=stdin)
 
-async def execute_on_vm(step_name, command, test=True, quiet=False, stdin=False):
+async def execute_on_vm(step_name, command, test=True, quiet=False, stdin=False, max_attempts=MAX_ATTEMPTS):
     # if quiet set logging level on None
     if quiet:
         previous_level = log.level 

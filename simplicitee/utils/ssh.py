@@ -292,3 +292,14 @@ def execute_local_command(command, logger=None, check=True, capture_output=True)
         )
     
     return result
+
+
+def find_vm_process_cmd(step_name, remote_home, remote_hypervisor):
+    """
+    Returns command to locate the VM process for a given step.
+    """
+    disk = os.path.join(remote_home, step_name, SIMPLICITEE_IMAGE_NAME)
+    enc_disk = os.path.join(remote_home, step_name, SIMPLICITEE_ENC_IMAGE_NAME)
+    find_command = f"pgrep -f '^{remote_hypervisor}.*file={disk}'"
+    find_command += f" || pgrep -f '^{remote_hypervisor}.*file={enc_disk}'"
+    return find_command

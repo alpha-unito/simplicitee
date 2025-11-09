@@ -21,38 +21,41 @@ async def teardown_vm(step_name, force=False):
     remote_host = cfg.remote_config.ssh_hostname
 
     log.info("Tearing down VM")
-    out, returncode = await execute_on_vm(step_name, ["sudo", "shutdown", "-h", "now"], test=True)
-    if returncode != 0:
-        if force:
-            log.warning("Failed to stop the VM gracefully, forcing power off")
-            cmd = find_vm_process_cmd(step_name, cfg)
-            log.info(f"Executing command to find VM process: {cmd}")
-            ssh_qemu_command = create_ssh_command(ssh_config_path, remote_host, cmd.split(" "), (None, None), test=False)
-            process = await execute_command(ssh_qemu_command, stdin=False)
-            stdout, stderr = await process.communicate()
-            returncode = decode_ssh_returncode(ssh_qemu_command, process.returncode)
-            out = decode_output(stdout, stderr, returncode, logger=log, success_msg="VM process found", failure_default_msg="Failed to find VM process")
-            if out[1]: return
+    if force:
+        log.info("Forcing power off")
+        cmd = find_vm_process_cmd(step_name, cfg.remote_config.remote_home, cfg.remote_config.remote_hypervisor)
+        log.info(f"Executing command to find VM process: {cmd}")
+        ssh_qemu_command = create_ssh_command(ssh_config_path, remote_host, cmd.split(" "), (None, None), test=False)
+        process = await execute_command(ssh_qemu_command, stdin=False)
+        stdout, stderr = await process.communicate()
+        returncode = decode_ssh_returncode(ssh_qemu_command, process.returncode)
+        out = decode_output(stdout, stderr, returncode, logger=log, success_msg="VM process found", failure_default_msg="Failed to find VM process")
+        if out[1]: return
 
-            pid = out[0].strip()
-            log.info(f"Killing VM process (pid): {pid}")
-            kill_cmd = kill_process_cmd(pid)
-            ssh_kill_command = create_ssh_command(ssh_config_path, remote_host, kill_cmd.split(" "), (None, None), test=False)
-            log.info(f"Executing command to kill VM process: {ssh_kill_command}")
-            process = await execute_command(ssh_kill_command, stdin=False)
-            stdout, stderr = await process.communicate()
-            returncode = decode_ssh_returncode(ssh_kill_command, process.returncode)
-            out = decode_output(stdout, stderr, returncode, logger=log, success_msg="VM process killed", failure_default_msg="Failed to kill VM process")
-            if out[1]: return
-        else:
+        pid = out[0].strip()
+        log.info(f"Killing VM process (pid): {pid}")
+        kill_cmd = kill_process_cmd(pid)
+        ssh_kill_command = create_ssh_command(ssh_config_path, remote_host, kill_cmd.split(" "), (None, None), test=False)
+        log.info(f"Executing command to kill VM process: {ssh_kill_command}")
+        process = await execute_command(ssh_kill_command, stdin=False)
+        stdout, stderr = await process.communicate()
+        returncode = decode_ssh_returncode(ssh_kill_command, process.returncode)
+        out = decode_output(stdout, stderr, returncode, logger=log, success_msg="VM process killed", failure_default_msg="Failed to kill VM process")
+        if out[1]: return
+    else:
+        out, returncode = await execute_on_vm(step_name, ["sudo", "shutdown", "-h", "now"], test=True)
+        if returncode != 0:
             log.error("Failed to stop the VM.")
             return out, returncode
-    # check if the VM is actually stopped by trying to execute a simple command
-    if not force:
         log.info("Verifying that the VM is stopped")
-        out, returncode = await execute_on_vm(step_name, ["ls"], test=True, quiet=True)
-        if returncode == 0:
-            log.error("VM is still running after shutdown command.")
+        cmd = find_vm_process_cmd(step_name, cfg.remote_config.remote_home, cfg.remote_config.remote_hypervisor)
+        ssh_qemu_command = create_ssh_command(ssh_config_path, remote_host, cmd.split(" "), (None, None), test=False)
+        process = await execute_command(ssh_qemu_command, stdin=False)
+        stdout, stderr = await process.communicate()
+        returncode = decode_ssh_returncode(ssh_qemu_command, process.returncode)
+        out = decode_output(stdout, stderr, returncode, logger=None, success_msg="VM process found", failure_default_msg="Failed to find VM process")
+        if out[1] == 0:
+            log.error("VM is still running after shutdown command. Consider using --force option.")
             return out, 1
         log.info("VM stopped successfully")
 
@@ -67,17 +70,6 @@ async def teardown_vm(step_name, force=False):
     if hardware_type == "tdx":
         cfg = mgr.update("tdx.cid", 0)
     return out, returncode
-
-
-def find_vm_process_cmd(step_name, cfg):
-    remote_home = cfg.remote_config.remote_home
-    remote_hypervisor = cfg.remote_config.remote_hypervisor
-    disk = os.path.join(remote_home, step_name, SIMPLICITEE_IMAGE_NAME)
-    enc_disk = os.path.join(remote_home, step_name, SIMPLICITEE_ENC_IMAGE_NAME)
-    find_command = f"pgrep -f '^{remote_hypervisor}.*file={disk}'"
-    find_command += f" || pgrep -f '^{remote_hypervisor}.*file={enc_disk}'"
-    log.info(f"Finding VM process with command: {find_command}")
-    return find_command
 
 def kill_process_cmd(pid):
     return f"kill -9 {pid}"
