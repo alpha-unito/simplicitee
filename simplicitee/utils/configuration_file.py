@@ -66,6 +66,7 @@ class Attestation(BaseModel):
 class VM(BaseModel):
     username: str
     luksUUID: str
+    luksUUID_integrity: str
 
 class DiskEntry(BaseModel):
     """Represents a single disk configuration."""
@@ -80,6 +81,7 @@ class Runtime(BaseModel):
     memory: int
     ip_address: str
     mac_address: str
+    fde: str
 
 # Hardware-specific sections (add fields as you need)
 class NoCCConfig(BaseModel):
@@ -228,8 +230,8 @@ class ConfigManager:
         empty_config = Config(
             remote_config=RemoteConfig(ssh_config_path="", ssh_hostname="", remote_home="", remote_hypervisor="", hardware_type=hardware_type),
             attestation=Attestation(kbs_url="", kbs_client="", kbs_admin_key="", kbs_cert_file=""),
-            runtime=Runtime(vcpu=0, memory=0, ip_address="", mac_address=""),
-            vm=VM(username="", luksUUID=""),
+            runtime=Runtime(vcpu=0, memory=0, ip_address="", mac_address="", fde=""),
+            vm=VM(username="", luksUUID="", luksUUID_integrity=""),
             disks=[],
             **hw_configs
         )

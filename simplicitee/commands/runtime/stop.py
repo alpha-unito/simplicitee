@@ -19,6 +19,7 @@ async def teardown_vm(step_name, force=False):
     cfg = mgr.load()
     ssh_config_path = cfg.remote_config.ssh_config_path
     remote_host = cfg.remote_config.ssh_hostname
+    fde = cfg.runtime.fde
 
     log.info("Tearing down VM")
     if force:
@@ -67,6 +68,7 @@ async def teardown_vm(step_name, force=False):
     cfg = mgr.update("runtime.memory", 0)
     cfg = mgr.update("runtime.ip_address", "")
     cfg = mgr.update("runtime.mac_address", "")
+    cfg = mgr.update("runtime.fde", "")
     if hardware_type == "tdx":
         cfg = mgr.update("tdx.cid", 0)
     return out, returncode

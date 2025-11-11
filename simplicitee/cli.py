@@ -14,6 +14,16 @@ from simplicitee.commands.runtime.attach import attach as attach_command
 from simplicitee.commands.runtime.inspect import inspect_vm as inspect_vm_command
 from simplicitee.commands.runtime.status import status as status_command
 
+def parse_key_value(ctx, param, values):
+    """Convert multiple --extra key=value into a dict."""
+    extra = {}
+    for item in values:
+        if "=" not in item:
+            raise click.BadParameter(f"Expected KEY=VALUE, got: {item}")
+        key, value = item.split("=", 1)
+        extra[key] = value
+    return extra
+
 @click.group()
 def stee():
     pass
@@ -82,13 +92,14 @@ def clean(step_name, local=False, remote=True):
 @click.option('--step_name', required=True, help="Step name.")
 @click.option('--copy_tool', default="scp", help="Tool to use for copying files. Can be 'scp' or 'rsync'. Default is 'scp'.")
 @click.option('--plain_image', default=False, is_flag=True, help="Whether to move the plain image.")
-@click.option('--enc_image', default=True, is_flag=True, help="Whether to move the encrypted image and associated files.")
-@click.option('--disks', default=True, is_flag=True, help="Whether to move the data disks.")
-def move(step_name, copy_tool="scp", plain_image=False, enc_image=True, disks=True):
+@click.option('--enc_image', default=False, is_flag=True, help="Whether to move the encrypted image and associated files.")
+@click.option('--integ_image', default=False, is_flag=True, help="Whether to move the integrity-protected encrypted image and associated files.")
+@click.option('--disks', default=False, is_flag=True, help="Whether to move the data disks.")
+def move(step_name, copy_tool="scp", plain_image=False, enc_image=False, integ_image=False, disks=False):
     """
     Move the VM image on the remote machine.
     """
-    asyncio.run(move_command(step_name, copy_tool=copy_tool, plain_image=plain_image, enc_image=enc_image, disks=disks))
+    asyncio.run(move_command(step_name, copy_tool=copy_tool, plain_image=plain_image, enc_image=enc_image, integ_image=integ_image, disks=disks))
 
 @stee.command(name='start')
 @click.argument('step_name', required=True)
@@ -96,13 +107,13 @@ def move(step_name, copy_tool="scp", plain_image=False, enc_image=True, disks=Tr
 @click.option('--memory', required=True, type=int, help="Amount of memory to allocate for the VM in bytes.")
 @click.option('--ip_address', required=True, help="Static IP address to assign to the VM.")
 @click.option('--mac_address', required=True, help="MAC address to assign to the VM.")
-@click.option('--fde', default=True, is_flag=True, help="Whether the image is encrypted.")
-@click.option('--check_existing', default=True, is_flag=True, help="Whether to check for existing files.")
-def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde=True, check_existing=True):
+@click.option('--fde', required=True, type=click.Choice(['plain', 'enc', 'integ'], case_sensitive=False), help="Whether the image is encrypted. Set to 'plain' for unencrypted; 'enc' for encrypted, 'integ' for integrity-protected encrypted image")
+@click.option('--extra', multiple=True, callback=parse_key_value, help="Additional kwargs in the form KEY=VALUE. Can be used multiple times.")
+def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, extra):
     """
     Deploy a VM image.
     """
-    asyncio.run(deploy_vm_command(step_name, vcpu, memory, ip_address, mac_address, fde=fde, check_existing=check_existing))
+    asyncio.run(deploy_vm_command(step_name, vcpu, memory, ip_address, mac_address, fde=fde, extra=extra))
 
 @stee.command(name='stop')
 @click.argument('step_name', required=True)

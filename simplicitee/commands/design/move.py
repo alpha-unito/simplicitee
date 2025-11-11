@@ -7,9 +7,9 @@ from simplicitee import *
 from simplicitee.utils import get_logger
 log = get_logger('simplicitee', level=logging.INFO)
 
-async def move(step_name, copy_tool="scp", plain_image=False, enc_image=True, disks=True):
-    if not plain_image and not enc_image and not disks:
-        log.error("At least one of plain_image, enc_image, or disks must be moved.")
+async def move(step_name, copy_tool="scp", plain_image=False, enc_image=False, integ_image=False, disks=False):
+    if not plain_image and not enc_image and not integ_image and not disks:
+        log.error("At least one of plain_image, enc_image, integ_image, or disks must be moved.")
         return
     
     # check if the step folder and configuration file exist
@@ -33,7 +33,10 @@ async def move(step_name, copy_tool="scp", plain_image=False, enc_image=True, di
     enc_kernel_path = os.path.join(step_folder_path, SIMPLICITEE_ENC_DIRECT_KERNEL)
     enc_initrd_path = os.path.join(step_folder_path, SIMPLICITEE_ENC_DIRECT_INITRD)
 
-    # enc_data_path = os.path.join(step_folder_path, SIMPLICITEE_DATA_NAME)
+    integ_image_file_path = os.path.join(step_folder_path, SIMPLICITEE_INTEG_IMAGE_NAME)
+    integ_kernel_path = os.path.join(step_folder_path, SIMPLICITEE_INTEG_DIRECT_KERNEL)
+    integ_initrd_path = os.path.join(step_folder_path, SIMPLICITEE_INTEG_DIRECT_INITRD)
+
     remote_step_folder = os.path.join(cfg.remote_config.remote_home, step_name)
     remote_step_ovmf = os.path.join(remote_step_folder, SIMPLICITEE_OVMF_NAME)
 
@@ -45,6 +48,10 @@ async def move(step_name, copy_tool="scp", plain_image=False, enc_image=True, di
     remote_step_enc_kernel = os.path.join(remote_step_folder, SIMPLICITEE_ENC_DIRECT_KERNEL)
     remote_step_enc_initrd = os.path.join(remote_step_folder, SIMPLICITEE_ENC_DIRECT_INITRD)
 
+    remote_step_integ_image = os.path.join(remote_step_folder, SIMPLICITEE_INTEG_IMAGE_NAME)
+    remote_step_integ_kernel = os.path.join(remote_step_folder, SIMPLICITEE_INTEG_DIRECT_KERNEL)
+    remote_step_integ_initrd = os.path.join(remote_step_folder, SIMPLICITEE_INTEG_DIRECT_INITRD)
+
     # create the remote directory for the step
     log.info(f"Creating step directory in the remote location: {remote_step_folder}")
     ssh_command = create_ssh_command(cfg.remote_config.ssh_config_path, cfg.remote_config.ssh_hostname, ['mkdir', '-p', remote_step_folder], (None, None), test=True)
@@ -55,7 +62,7 @@ async def move(step_name, copy_tool="scp", plain_image=False, enc_image=True, di
     if out[1]: return
 
     # in any case move the OVMF file
-    if enc_image or plain_image:
+    if enc_image or plain_image or integ_image:
         # check if the OVMF file exists
         if not os.path.exists(ovmf_file_path):
             log.error(f"OVMF file does not exist: {ovmf_file_path}")
@@ -179,6 +186,60 @@ async def move(step_name, copy_tool="scp", plain_image=False, enc_image=True, di
         out = decode_output(stdout, stderr, returncode, logger=log, success_msg=f"Encrypted initrd file copied successfully in {remote_step_enc_initrd}.", failure_default_msg="Unknown error during remote directory creation.")
         if out[1]: return
 
+    if integ_image:
+        # check if the integrity-protected image file exists
+        if not os.path.exists(integ_image_file_path):
+            log.error(f"Integrity-protected image file does not exist: {integ_image_file_path}")
+            return
+        if not os.path.exists(integ_kernel_path):
+            log.error(f"Kernel file for direct boot does not exist: {integ_kernel_path}")
+            return
+        if not os.path.exists(integ_initrd_path):
+            log.error(f"initrd file  for direct boot does not exist: {integ_initrd_path}")
+            return
+        if not cfg.vm.luksUUID_integrity:
+            log.error("LUKS UUID for integrity-protected root disk is not set in the configuration. Cannot move integrity-protected image.")
+            return    
+        
+        # copy the integrity-protected image file to the remote location
+        log.info(f"Copying integrity-protected image file to the remote location: {remote_step_integ_image}")
+        copy_command = create_copy_remote_command(cfg.remote_config.ssh_config_path, cfg.remote_config.ssh_hostname, integ_image_file_path, remote_step_integ_image, copy_tool=copy_tool, vm_user_ip=(None, None), test=False)
+        log.info(copy_command)
+        process = await execute_command(copy_command, stdin=False)
+        stdout, stderr = await process.communicate()
+        if copy_tool == "scp":
+            returncode = decode_ssh_returncode(copy_command, process.returncode)
+        else:
+            returncode = process.returncode
+        out = decode_output(stdout, stderr, returncode, logger=log, success_msg=f"Integrity-protected image file copied successfully in {remote_step_integ_image}.", failure_default_msg="Unknown error during remote directory creation.")
+        if out[1]: return
+
+        # copy the integrity-protected kernel file to the remote location
+        log.info(f"Copying integrity-protected kernel file to the remote location: {remote_step_integ_kernel}")
+        copy_command = create_copy_remote_command(cfg.remote_config.ssh_config_path, cfg.remote_config.ssh_hostname, integ_kernel_path, remote_step_integ_kernel, copy_tool=copy_tool, vm_user_ip=(None, None), test=False)
+        log.info(copy_command)
+        process = await execute_command(copy_command, stdin=False)
+        stdout, stderr = await process.communicate()
+        if copy_tool == "scp":
+            returncode = decode_ssh_returncode(copy_command, process.returncode)
+        else:
+            returncode = process.returncode
+        out = decode_output(stdout, stderr, returncode, logger=log, success_msg=f"Integrity-protected kernel file copied successfully in {remote_step_integ_kernel}.", failure_default_msg="Unknown error during remote directory creation.")
+        if out[1]: return
+
+        # copy the integrity-protected initrd file to the remote location
+        log.info(f"Copying integrity-protected initrd file to the remote location: {remote_step_integ_initrd}")
+        copy_command = create_copy_remote_command(cfg.remote_config.ssh_config_path, cfg.remote_config.ssh_hostname, integ_initrd_path, remote_step_integ_initrd, copy_tool=copy_tool, vm_user_ip=(None, None), test=False)
+        log.info(copy_command)
+        process = await execute_command(copy_command, stdin=False)
+        stdout, stderr = await process.communicate()
+        if copy_tool == "scp":
+            returncode = decode_ssh_returncode(copy_command, process.returncode)
+        else:
+            returncode = process.returncode
+        out = decode_output(stdout, stderr, returncode, logger=log, success_msg=f"Integrity-protected initrd file copied successfully in {remote_step_integ_initrd}.", failure_default_msg="Unknown error during remote directory creation.")
+        if out[1]: return
+        
     # move the disks if any
     if cfg.disks and disks:
         for disk_entry in cfg.disks:

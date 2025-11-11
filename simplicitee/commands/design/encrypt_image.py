@@ -107,7 +107,7 @@ def encrypt_image(step_name, integrity=False):
     if os.geteuid() != 0:
         log.error("This function must be run as root (sudo).")
         return 1
-    
+
     # Detect the actual user's home directory when running with sudo
     sudo_user = os.environ.get('SUDO_USER')
     if sudo_user:
@@ -131,11 +131,18 @@ def encrypt_image(step_name, integrity=False):
 
     # Variable bindings from bash script
     SRC_IMG = os.path.join(steps_folder, step_name, SIMPLICITEE_IMAGE_NAME)
-    DEST_IMG = os.path.join(steps_folder, step_name, SIMPLICITEE_ENC_IMAGE_NAME)
+    if integrity:
+        DEST_IMG = os.path.join(steps_folder, step_name, SIMPLICITEE_INTEG_IMAGE_NAME)
+        lk = SIMPLICITEE_ROOT_LUKS_INTEG_KEY
+        LUKS_KEY = os.path.join(steps_folder, step_name, lk)
+    else:
+        DEST_IMG = os.path.join(steps_folder, step_name, SIMPLICITEE_ENC_IMAGE_NAME)
+        lk = SIMPLICITEE_ROOT_LUKS_KEY
+        LUKS_KEY = os.path.join(steps_folder, step_name, lk)
+
     NBD_SRC = "/dev/nbd0"
     NBD_DST = "/dev/nbd1"
-    LUKS_KEY = os.path.join(steps_folder, step_name, SIMPLICITEE_ROOT_LUKS_KEY)
-    KBS_RESOURCE = f"{step_name}/keys/{SIMPLICITEE_ROOT_LUKS_KEY}"
+    KBS_RESOURCE = f"{step_name}/keys/{lk}"
     SRC_MNT = "/mnt/src"
     DST_MNT = "/mnt/dst"
     
@@ -267,8 +274,11 @@ def encrypt_image(step_name, integrity=False):
         
         # ========== Step 2: Create destination encrypted image ==========
         log.info("[2/8] Create destination encrypted qcow2 (ESP + LUKS root)")
-        execute_local_command(["qemu-img", "create", "-f", "qcow2", DEST_IMG, str(VBYTES)], 
-                            logger=log)
+        if integrity:
+            execute_local_command(["qemu-img", "create", "-f", "qcow2", DEST_IMG, "30G"], logger=log)
+        else:
+            execute_local_command(["qemu-img", "create", "-f", "qcow2", DEST_IMG, str(VBYTES)], logger=log)
+
         
         execute_local_command(["qemu-nbd", "-d", NBD_DST], logger=log, check=False)
         execute_local_command(["qemu-nbd", "-c", NBD_DST, DEST_IMG], logger=log)
@@ -302,16 +312,14 @@ def encrypt_image(step_name, integrity=False):
         luks_cmd = [
             "cryptsetup", "luksFormat", "--type", "luks2",
             "--cipher", "aes-xts-plain64", "--key-size", "256",
-            "--batch-mode"
+            "--batch-mode", "--sector-size", "4096"
         ]
         if integrity:
             luks_cmd.extend(["--integrity", "hmac-sha256"])
             log.info("Integrity protection enabled (hmac-sha256)")
-        execute_local_command([
-            "cryptsetup", "luksFormat", "--type", "luks2",
-            "--cipher", "aes-xts-plain64", "--key-size", "512",
-            "--batch-mode", DST_CRYPT, LUKS_KEY
-        ], logger=log)
+        luks_cmd.extend([DST_CRYPT, LUKS_KEY])
+
+        execute_local_command(luks_cmd, logger=log)
         
         execute_local_command([
             "cryptsetup", "open", DST_CRYPT, "luksroot", "--key-file", LUKS_KEY
@@ -370,7 +378,11 @@ def encrypt_image(step_name, integrity=False):
         ESP_UUID = result.stdout.decode().strip()
         
         # Write crypttab
-        crypttab_content = f"luksroot UUID={LUUID} {SIMPLICITEE_ROOT_LUKS_KEY_PATH} luks,tries=1,initramfs\n"
+        if integrity:
+            luks_key_path = SIMPLICITEE_ROOT_LUKS_INTEG_KEY_PATH
+        else:
+            luks_key_path = SIMPLICITEE_ROOT_LUKS_KEY_PATH
+        crypttab_content = f"luksroot UUID={LUUID} {luks_key_path} luks,tries=1,initramfs\n"
         with open(f"{DST_MNT}/etc/crypttab", 'w') as f:
             f.write(crypttab_content)
         
@@ -410,6 +422,7 @@ ext4
 # Device-mapper + dm-crypt
 dm_mod
 dm_crypt
+dm_integrity
 # Networking for DHCP in initramfs
 virtio_net
 EOF
@@ -458,7 +471,7 @@ if [ -f /opt/guest-conf/cdh.toml ]; then
     cp /opt/guest-conf/cdh.toml "${{DESTDIR}}/opt/guest-conf/"
     echo "" >> "${{DESTDIR}}/opt/guest-conf/cdh.toml"
     echo "[[credentials]]" >> "${{DESTDIR}}/opt/guest-conf/cdh.toml"
-    echo "path = \\"{SIMPLICITEE_ROOT_LUKS_KEY_PATH}\\"" >> "${{DESTDIR}}/opt/guest-conf/cdh.toml"
+    echo "path = \\"{luks_key_path}\\"" >> "${{DESTDIR}}/opt/guest-conf/cdh.toml"
     echo "resource_uri = \\"kbs:///{KBS_RESOURCE}\\"" >> "${{DESTDIR}}/opt/guest-conf/cdh.toml"
 fi
 EOF_HOOK
@@ -489,7 +502,7 @@ for iface in /sys/class/net/*; do
 done
 sleep 5
 
-KEY_PATH="{SIMPLICITEE_ROOT_LUKS_KEY_PATH}"
+KEY_PATH="{luks_key_path}"
 AA_CFG="/opt/guest-conf/aa.toml"
 CDH_CFG="/opt/guest-conf/cdh.toml"
 LOG="/run/cdh-key.log"
@@ -549,9 +562,13 @@ echo "$KVER" > /kernel.version
         log.info("[7/8] Copying kernel and initramfs artifacts")
         
         kernel_src = f"{DST_MNT}/boot/vmlinuz-{KVER_DST}"
-        kernel_dst = os.path.join(steps_folder, step_name, SIMPLICITEE_ENC_DIRECT_KERNEL)
         initramfs_src = f"{DST_MNT}/initramfs.cpio"
-        initramfs_dst = os.path.join(steps_folder, step_name, SIMPLICITEE_ENC_DIRECT_INITRD)
+        if integrity:
+            kernel_dst = os.path.join(steps_folder, step_name, SIMPLICITEE_INTEG_DIRECT_KERNEL)
+            initramfs_dst = os.path.join(steps_folder, step_name, SIMPLICITEE_INTEG_DIRECT_INITRD)
+        else:
+            kernel_dst = os.path.join(steps_folder, step_name, SIMPLICITEE_ENC_DIRECT_KERNEL)
+            initramfs_dst = os.path.join(steps_folder, step_name, SIMPLICITEE_ENC_DIRECT_INITRD)
 
         # chmod 644 for kernel and initramfs
         os.chmod(kernel_src, 0o644)
@@ -585,6 +602,9 @@ echo "$KVER" > /kernel.version
 
         # update the configuration file luksUUID field
         log.info("Updating configuration file with LUKS UUID")
-        cfg = mgr.update("vm.luksUUID", LUUID)
+        if integrity:
+            cfg = mgr.update("vm.luksUUID_integrity", LUUID)
+        else:
+            cfg = mgr.update("vm.luksUUID", LUUID)
 
     log.info("Cleanup completed successfully")

@@ -18,7 +18,7 @@ from simplicitee.utils import get_logger
 from simplicitee.commands.runtime.exec import execute_on_vm
 log = get_logger('simplicitee', level=logging.INFO)
 
-async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde=True, check_existing=True):
+async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **extra):
     """
     Deploy a VM image.
 
@@ -28,9 +28,9 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde=True, 
         memory (int): Amount of memory to allocate for the VM in bytes.
         ip_address (str): Static IP address to assign to the VM.
         mac_address (str): MAC address to assign to the VM.
-        fde (bool): Whether the image is encrypted.
+        fde (str): "" or "enc" or "integ" to indicate whether the image is plain, encrypted, or integrity-protected.
     """
-    # check if the step folder and configuration file exist
+    log.info(f"Extras provided for deployment: {extra}")
     step_folder_path = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name)
     if not os.path.exists(step_folder_path):
         log.error(f"Step folder does not exist: {step_folder_path}")
@@ -54,42 +54,57 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde=True, 
 
     # remote locations
     remote_step_folder_path = os.path.join(remote_home, step_name)
+
+    step_ovmf = os.path.join(step_folder_path, SIMPLICITEE_OVMF_NAME)
     remote_step_ovmf = os.path.join(remote_step_folder_path, SIMPLICITEE_OVMF_NAME)
-
-    remote_step_image = os.path.join(remote_step_folder_path, SIMPLICITEE_IMAGE_NAME)
-    remote_step_kernel = os.path.join(remote_step_folder_path, SIMPLICITEE_DIRECT_KERNEL)
-    remote_step_initrd = os.path.join(remote_step_folder_path, SIMPLICITEE_DIRECT_INITRD)
-
-    remote_step_enc_image = os.path.join(remote_step_folder_path, SIMPLICITEE_ENC_IMAGE_NAME)
-    remote_step_enc_kernel = os.path.join(remote_step_folder_path, SIMPLICITEE_ENC_DIRECT_KERNEL)
-    remote_step_enc_initrd = os.path.join(remote_step_folder_path, SIMPLICITEE_ENC_DIRECT_INITRD)
+    if fde == "enc":
+        remote_step_image = os.path.join(remote_step_folder_path, SIMPLICITEE_ENC_IMAGE_NAME)
+        remote_step_kernel = os.path.join(remote_step_folder_path, SIMPLICITEE_ENC_DIRECT_KERNEL)
+        remote_step_initrd = os.path.join(remote_step_folder_path, SIMPLICITEE_ENC_DIRECT_INITRD)
+        step_kernel = os.path.join(step_folder_path, SIMPLICITEE_ENC_DIRECT_KERNEL)
+        step_initrd = os.path.join(step_folder_path, SIMPLICITEE_ENC_DIRECT_INITRD)
+        luksUUID = cfg.vm.luksUUID
+        luks_key_path = SIMPLICITEE_ROOT_LUKS_KEY_PATH
+    elif fde == "integ":
+        remote_step_image = os.path.join(remote_step_folder_path, SIMPLICITEE_INTEG_IMAGE_NAME)
+        remote_step_kernel = os.path.join(remote_step_folder_path, SIMPLICITEE_INTEG_DIRECT_KERNEL)
+        remote_step_initrd = os.path.join(remote_step_folder_path, SIMPLICITEE_INTEG_DIRECT_INITRD)
+        step_kernel = os.path.join(step_folder_path, SIMPLICITEE_INTEG_DIRECT_KERNEL)
+        step_initrd = os.path.join(step_folder_path, SIMPLICITEE_INTEG_DIRECT_INITRD)
+        luksUUID = cfg.vm.luksUUID_integrity
+        luks_key_path = SIMPLICITEE_ROOT_LUKS_INTEG_KEY_PATH
+    else:
+        remote_step_image = os.path.join(remote_step_folder_path, SIMPLICITEE_IMAGE_NAME)
+        remote_step_kernel = os.path.join(remote_step_folder_path, SIMPLICITEE_DIRECT_KERNEL)
+        remote_step_initrd = os.path.join(remote_step_folder_path, SIMPLICITEE_DIRECT_INITRD)
+        step_kernel = os.path.join(step_folder_path, SIMPLICITEE_DIRECT_KERNEL)
+        step_initrd = os.path.join(step_folder_path, SIMPLICITEE_DIRECT_INITRD)
+    
+    if fde in ["enc", "integ"] and not luksUUID:
+        log.error("LUKS UUID not found in the configuration file. Cannot proceed with encrypted image deployment.")
+        return
 
     # check if image file exists remotely
-    if check_existing:
-        log.info("Checking if all necessary files exist remotely")
-        log.info("Checking for VM image file")
-        if fde:
-            check_ssh_command = create_ssh_command(cfg.remote_config.ssh_config_path, cfg.remote_config.ssh_hostname, ['ls', '-l', remote_step_enc_image], (None, None), test=True)
-        else:
-            check_ssh_command = create_ssh_command(cfg.remote_config.ssh_config_path, cfg.remote_config.ssh_hostname, ['ls', '-l', remote_step_image], (None, None), test=True)
-        process = await execute_command(check_ssh_command, stdin=False)
-        stdout, stderr = await process.communicate()
-        returncode = decode_ssh_returncode(check_ssh_command, process.returncode)
-        out = decode_output(stdout, stderr, returncode, logger=None, success_msg="VM image exist remotely", failure_default_msg="VM image does not exist remotely")
-        if out[1] == 2 : 
-            log.info(f"VM image file not found remotely ({remote_step_image})")
-            return
-    
-        # check for OVMF file
-        log.info("Checking for OVMF file")
-        check_ssh_command = create_ssh_command(cfg.remote_config.ssh_config_path, cfg.remote_config.ssh_hostname, ['ls', '-l', remote_step_ovmf], (None, None), test=True)
-        process = await execute_command(check_ssh_command, stdin=False)
-        stdout, stderr = await process.communicate()
-        returncode = decode_ssh_returncode(check_ssh_command, process.returncode)
-        out = decode_output(stdout, stderr, returncode, logger=None, success_msg="OVMF file exist remotely", failure_default_msg="OVMF file does not exist remotely")
-        if out[1] == 2 : 
-            log.info(f"OVMF file not found remotely ({remote_step_ovmf})")
-            return
+    log.info("Checking remotely for VM image file")
+    check_ssh_command = create_ssh_command(cfg.remote_config.ssh_config_path, cfg.remote_config.ssh_hostname, ['ls', '-l', remote_step_image], (None, None), test=True)
+    process = await execute_command(check_ssh_command, stdin=False)
+    stdout, stderr = await process.communicate()
+    returncode = decode_ssh_returncode(check_ssh_command, process.returncode)
+    out = decode_output(stdout, stderr, returncode, logger=None, success_msg="VM image exist remotely", failure_default_msg="VM image does not exist remotely")
+    if out[1] == 2 : 
+        log.info(f"VM image file not found remotely ({remote_step_image})")
+        return
+
+    # check for OVMF file
+    log.info("Checking remotely for OVMF file")
+    check_ssh_command = create_ssh_command(cfg.remote_config.ssh_config_path, cfg.remote_config.ssh_hostname, ['ls', '-l', remote_step_ovmf], (None, None), test=True)
+    process = await execute_command(check_ssh_command, stdin=False)
+    stdout, stderr = await process.communicate()
+    returncode = decode_ssh_returncode(check_ssh_command, process.returncode)
+    out = decode_output(stdout, stderr, returncode, logger=None, success_msg="OVMF file exist remotely", failure_default_msg="OVMF file does not exist remotely")
+    if out[1] == 2 : 
+        log.info(f"OVMF file not found remotely ({remote_step_ovmf})")
+        return
 
     # check for disks
     qemu_disk_command = ""
@@ -98,17 +113,16 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde=True, 
     if cfg.disks:
         for disk in cfg.disks:
             remote_disk_path = os.path.join(remote_step_folder_path, disk.name+".qcow2")
-            if check_existing:
-                log.info(f"Checking for additional disk files: {remote_disk_path}")
-                # check that disk file exists remotely
-                check_ssh_command = create_ssh_command(cfg.remote_config.ssh_config_path, cfg.remote_config.ssh_hostname, ['ls', '-l', remote_disk_path], (None, None), test=True)
-                process = await execute_command(check_ssh_command, stdin=False)
-                stdout, stderr = await process.communicate()
-                returncode = decode_ssh_returncode(check_ssh_command, process.returncode)
-                out = decode_output(stdout, stderr, returncode, logger=None, success_msg=f"Disk file {disk.name} exist remotely", failure_default_msg=f"Disk file {disk.name} does not exist remotely")
-                if out[1] == 2 : 
-                    log.info(f"Disk file not found remotely ({remote_disk_path})")
-                    return
+            log.info(f"Checking remotely for additional disk files: {remote_disk_path}")
+            # check that disk file exists remotely
+            check_ssh_command = create_ssh_command(cfg.remote_config.ssh_config_path, cfg.remote_config.ssh_hostname, ['ls', '-l', remote_disk_path], (None, None), test=True)
+            process = await execute_command(check_ssh_command, stdin=False)
+            stdout, stderr = await process.communicate()
+            returncode = decode_ssh_returncode(check_ssh_command, process.returncode)
+            out = decode_output(stdout, stderr, returncode, logger=None, success_msg=f"Disk file {disk.name} exist remotely", failure_default_msg=f"Disk file {disk.name} does not exist remotely")
+            if out[1] == 2 : 
+                log.info(f"Disk file not found remotely ({remote_disk_path})")
+                return
             qemu_disk_command += f" -drive if=none,format=qcow2,file={remote_disk_path},id={disk.name} -device scsi-hd,drive={disk.name},bootindex={boot_index} "
             # Use the stored UUID (LUKS UUID for encrypted disks, filesystem UUID for plain disks)
             disk_uuid = disk.UUID if disk.UUID else ""
@@ -119,46 +133,35 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde=True, 
             boot_index += 1
     
     # check for kernel and initrd files
-    if fde:
-        if check_existing:
-            log.info("Checking for kernel file")
-            check_ssh_command = create_ssh_command(cfg.remote_config.ssh_config_path, cfg.remote_config.ssh_hostname, ['ls', '-l', remote_step_enc_kernel], (None, None), test=True)
-            process = await execute_command(check_ssh_command, stdin=False)
-            stdout, stderr = await process.communicate()
-            returncode = decode_ssh_returncode(check_ssh_command, process.returncode)
-            out = decode_output(stdout, stderr, returncode, logger=None, success_msg="Kernel file exist remotely", failure_default_msg="Kernel file does not exist remotely")
-            if out[1] == 2 : 
-                log.info(f"Kernel file not found remotely ({remote_step_enc_kernel})")
-                return
-            log.info("Checking for initrd file")
-            check_ssh_command = create_ssh_command(cfg.remote_config.ssh_config_path, cfg.remote_config.ssh_hostname, ['ls', '-l', remote_step_enc_initrd], (None, None), test=True)
-            process = await execute_command(check_ssh_command, stdin=False)
-            stdout, stderr = await process.communicate()
-            returncode = decode_ssh_returncode(check_ssh_command, process.returncode)
-            out = decode_output(stdout, stderr, returncode, logger=None, success_msg="Initrd file exist remotely", failure_default_msg="Initrd file does not exist remotely")
-            if out[1] == 2 : 
-                log.info(f"Initrd file not found remotely ({remote_step_enc_initrd})")
-                return
-        luksUUID = cfg.vm.luksUUID
-        if not luksUUID:
-            log.error("LUKS UUID not found in the configuration file. Cannot proceed with encrypted image deployment.")
-            return
-        qemu_direct_command = f" -kernel {remote_step_enc_kernel} -initrd {remote_step_enc_initrd} "
-        qemu_append_command += f" cryptopts=source=UUID={luksUUID},target=luksroot,key={SIMPLICITEE_ROOT_LUKS_KEY_PATH},luks root=/dev/mapper/luksroot\" "
-        kernel_hashes_option = ",kernel-hashes=on"
-        image_to_run = remote_step_enc_image
-        step_kernel = os.path.join(step_folder_path, SIMPLICITEE_ENC_DIRECT_KERNEL)
-        step_initrd = os.path.join(step_folder_path, SIMPLICITEE_ENC_DIRECT_INITRD)
+    log.info("Checking remotely for kernel file")
+    check_ssh_command = create_ssh_command(cfg.remote_config.ssh_config_path, cfg.remote_config.ssh_hostname, ['ls', '-l', remote_step_kernel], (None, None), test=True)
+    process = await execute_command(check_ssh_command, stdin=False)
+    stdout, stderr = await process.communicate()
+    returncode = decode_ssh_returncode(check_ssh_command, process.returncode)
+    out = decode_output(stdout, stderr, returncode, logger=None, success_msg="Kernel file exist remotely", failure_default_msg="Kernel file does not exist remotely")
+    if out[1] == 2 : 
+        log.info(f"Kernel file not found remotely ({remote_step_kernel})")
+        return
+
+    log.info("Checking remotely for initrd file")
+    check_ssh_command = create_ssh_command(cfg.remote_config.ssh_config_path, cfg.remote_config.ssh_hostname, ['ls', '-l', remote_step_initrd], (None, None), test=True)
+    process = await execute_command(check_ssh_command, stdin=False)
+    stdout, stderr = await process.communicate()
+    returncode = decode_ssh_returncode(check_ssh_command, process.returncode)
+    out = decode_output(stdout, stderr, returncode, logger=None, success_msg="Initrd file exist remotely", failure_default_msg="Initrd file does not exist remotely")
+    if out[1] == 2 : 
+        log.info(f"Initrd file not found remotely ({remote_step_initrd})")
+        return
+    
+    if fde in ["enc", "integ"]:
+        qemu_append_command += f" cryptopts=source=UUID={luksUUID},target=luksroot,key={luks_key_path},luks root=/dev/mapper/luksroot\" "
     else:
-        qemu_direct_command = f" -kernel {remote_step_kernel} -initrd {remote_step_initrd} "
-        kernel_hashes_option = ",kernel-hashes=on"
         qemu_append_command += f" root=/dev/sda1 rw\" "
-        image_to_run = remote_step_image
-        step_kernel = os.path.join(step_folder_path, SIMPLICITEE_DIRECT_KERNEL)
-        step_initrd = os.path.join(step_folder_path, SIMPLICITEE_DIRECT_INITRD)
-    step_ovmf = os.path.join(step_folder_path, SIMPLICITEE_OVMF_NAME)
-    # Extract just the command line content without -append and quotes for measurement
-    # qemu_append_command format: ' -append "console=ttyS0 ... root=/dev/mapper/luksroot" '
+
+    kernel_hashes_option = ",kernel-hashes=on"  
+    qemu_direct_command = f" -kernel {remote_step_kernel} -initrd {remote_step_initrd} "
+    
+    # extract just the command line content without -append and quotes for measurement
     cmdline_for_measurement = qemu_append_command.strip()
     if cmdline_for_measurement.startswith('-append "'):
         cmdline_for_measurement = cmdline_for_measurement[len('-append "'):]
@@ -168,9 +171,6 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde=True, 
 
     if hardware_type == "nocc":
         log.info("Deploying VM in no-CC mode")
-        # For no-CC mode we create a minimal, unconstrained allow block so the
-        # KBS can serve keys for this step. This block only matches the
-        # resource-path and contains no attestation constraints.
         tok_mgr = RegoResourcePolicyFile(SIMPLICITEE_RESOURCE_POLICY_FILE)
         tok_mgr.add_allow_for_resource(f"/{step_name}/keys/", None)
 
@@ -187,8 +187,9 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde=True, 
         ]
         execute_local_command(kbs_cmd, logger=log)
 
-        qemu_command = f"{hypervisor} -enable-kvm -machine q35 -m {memory}M -smp {vcpu} -device virtio-scsi-pci,id=scsi0 -drive if=none,format=qcow2,file={image_to_run},id=root_disk -device scsi-hd,drive=root_disk,bootindex=1 {qemu_disk_command} -netdev bridge,id=vmnic,br=virbr0 -device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic,romfile=,mac={mac_address} -display none -daemonize -bios {remote_step_ovmf} {qemu_direct_command} {qemu_append_command}"
+        qemu_command = f"{hypervisor} -enable-kvm -machine q35 -m {memory}M -smp {vcpu} -device virtio-scsi-pci,id=scsi0 -drive if=none,format=qcow2,file={remote_step_image},id=root_disk -device scsi-hd,drive=root_disk,bootindex=1 {qemu_disk_command} -netdev bridge,id=vmnic,br=virbr0 -device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic,romfile=,mac={mac_address} -display none -daemonize -bios {remote_step_ovmf} {qemu_direct_command} {qemu_append_command}"
         log.info(f"Starting VM with command: {qemu_command}")
+
         ssh_qemu_command = create_ssh_command(ssh_config_path, remote_host, qemu_command.split(" "), (None, None), test=False)
         process = await execute_command(ssh_qemu_command, stdin=False)
         stdout, stderr = await process.communicate()
@@ -225,7 +226,7 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde=True, 
         execute_local_command(kbs_cmd, logger=log)
 
         log.info("Deploying VM in SEV-SNP mode")
-        qemu_command = f"{hypervisor} -enable-kvm -cpu {cpu_family} -machine q35 -smp {vcpu} -m {memory}M -no-reboot -bios {remote_step_ovmf} -netdev bridge,id=vmnic,br=virbr0 -device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic,romfile=,mac={mac_address} -device virtio-scsi-pci,id=scsi0,disable-legacy=on,iommu_platform=true -drive file={image_to_run},if=none,id=root_disk,format=qcow2 -device scsi-hd,drive=root_disk,bootindex=1 {qemu_disk_command} -machine memory-encryption=sev0,vmport=off -object memory-backend-memfd,id=ram1,size={memory}M,share=true,prealloc=false -machine memory-backend=ram1 -object sev-snp-guest,id=sev0,policy=0x30000,cbitpos=51,reduced-phys-bits=1{kernel_hashes_option} -vga none -display none -daemonize {qemu_direct_command} {qemu_append_command}"
+        qemu_command = f"{hypervisor} -enable-kvm -cpu {cpu_family} -machine q35 -smp {vcpu} -m {memory}M -no-reboot -bios {remote_step_ovmf} -netdev bridge,id=vmnic,br=virbr0 -device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic,romfile=,mac={mac_address} -device virtio-scsi-pci,id=scsi0,disable-legacy=on,iommu_platform=true -drive file={remote_step_image},if=none,id=root_disk,format=qcow2 -device scsi-hd,drive=root_disk,bootindex=1 {qemu_disk_command} -machine memory-encryption=sev0,vmport=off -object memory-backend-memfd,id=ram1,size={memory}M,share=true,prealloc=false -machine memory-backend=ram1 -object sev-snp-guest,id=sev0,policy=0x30000,cbitpos=51,reduced-phys-bits=1{kernel_hashes_option} -vga none -display none -daemonize {qemu_direct_command} {qemu_append_command}"
         log.info(f"Starting VM with command: {qemu_command}")
 
         ssh_qemu_command = create_ssh_command(ssh_config_path, remote_host, qemu_command.split(" "), (None, None), test=False)
@@ -252,7 +253,7 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde=True, 
             f"-netdev bridge,id=vmnic,br=virbr0 "
             f"-device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic,romfile=,mac={mac_address} "
             f"-device virtio-scsi-pci,id=scsi0,disable-legacy=on,iommu_platform=true "
-            f"-drive file={image_to_run},if=none,id=root_disk,format=qcow2 "
+            f"-drive file={remote_step_image},if=none,id=root_disk,format=qcow2 "
             f"-device scsi-hd,drive=root_disk,bootindex=1 "
             f"{qemu_disk_command}"
             f"-device vhost-vsock-pci,guest-cid={cid} "
@@ -320,7 +321,6 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde=True, 
         "-lc",
         heredoc_cmd,
     ]
-    # override vm user ip
     out = await execute_on_vm(step_name, echo_shell_cmd, test=True, quiet=False, stdin=False, vm_user_ip=(cfg.vm.username, ip_address))
     if out[1] == 0:
         log.info(f"Echo command executed successfully inside VM {step_name}")
@@ -357,6 +357,7 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde=True, 
     cfg = mgr.update("runtime.memory", memory)
     cfg = mgr.update("runtime.ip_address", ip_address)
     cfg = mgr.update("runtime.mac_address", mac_address)
+    cfg = mgr.update("runtime.fde", fde)
     if hardware_type == "tdx":
         cfg = mgr.update("tdx.cid", cid)
 

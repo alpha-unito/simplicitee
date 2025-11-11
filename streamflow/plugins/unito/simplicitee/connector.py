@@ -33,8 +33,7 @@ class SimpliciTEEConnector(BaseConnector):
         memory: int,
         stepName: str,
         vcpu: int,
-        checkExisting: bool = True,
-        fde: bool = True,
+        fde: str,
         transferBufferSize: int = 2**16,
     ):
         super().__init__(
@@ -42,8 +41,7 @@ class SimpliciTEEConnector(BaseConnector):
             config_dir=config_dir,
             transferBufferSize=transferBufferSize,
         )
-        self.check_existing: bool = checkExisting
-        self.fde: bool = fde
+        self.fde: str = fde
         self.ip_address: str = ipAddress
         self.mac_address: str = macAddress
         self.memory: int = memory
@@ -54,7 +52,6 @@ class SimpliciTEEConnector(BaseConnector):
     async def deploy(self, external: bool) -> None:
         if not external:
             await deploy_vm(
-                check_existing=self.check_existing,
                 fde=self.fde,
                 ip_address=self.ip_address,
                 mac_address=self.mac_address,
@@ -170,4 +167,4 @@ class SimpliciTEEConnector(BaseConnector):
 
     async def undeploy(self, external: bool) -> None:
         if not external:
-            await teardown_vm(step_name=self.step_name,force=True)
+            # await teardown_vm(step_name=self.step_name,force=True)

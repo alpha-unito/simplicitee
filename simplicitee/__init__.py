@@ -24,8 +24,14 @@ SIMPLICITEE_ENC_IMAGE_NAME = "enc.qcow2"
 SIMPLICITEE_ENC_DIRECT_KERNEL = "enc_vmlinuz"
 SIMPLICITEE_ENC_DIRECT_INITRD = "enc_initramfs.cpio"
 
+SIMPLICITEE_INTEG_IMAGE_NAME = "integ.qcow2"
+SIMPLICITEE_INTEG_DIRECT_KERNEL = "integ_vmlinuz"
+SIMPLICITEE_INTEG_DIRECT_INITRD = "integ_initramfs.cpio"
+
 SIMPLICITEE_ROOT_LUKS_KEY = "luks-root.key"
 SIMPLICITEE_ROOT_LUKS_KEY_PATH = os.path.join("/run/confidential-containers/cdh/", SIMPLICITEE_ROOT_LUKS_KEY)
+SIMPLICITEE_ROOT_LUKS_INTEG_KEY = "luks-root-integ.key"
+SIMPLICITEE_ROOT_LUKS_INTEG_KEY_PATH = os.path.join("/run/confidential-containers/cdh/", SIMPLICITEE_ROOT_LUKS_INTEG_KEY)
 
 SIMPLICITEE_NOCC_FOLDER = os.path.join(SIMPLICITEE_IMAGES_FOLDER, "nocc")
 
