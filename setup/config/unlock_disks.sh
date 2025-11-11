@@ -40,20 +40,20 @@ ensure_dirs() {
 
 append_credential_to_cdh() {
   local path="$1" uri="$2"
-  if [ ! -f "$CDH_CFG" ]; then
-    LOG "Creating minimal $CDH_CFG"
-    cat >"$CDH_CFG" <<'EOF'
-# Minimal CDH config. If you already have one, this script will only append credentials.
-# Add/adjust your KBS and AA endpoints in aa.toml/cdh.toml as needed.
-EOF
-  fi
+#   if [ ! -f "$CDH_CFG" ]; then
+#     LOG "Creating minimal $CDH_CFG"
+#     cat >"$CDH_CFG" <<'EOF'
+# # Minimal CDH config. If you already have one, this script will only append credentials.
+# # Add/adjust your KBS and AA endpoints in aa.toml/cdh.toml as needed.
+# EOF
+#   fi
 
   # Append a credential block for this key
   cat >>"$CDH_CFG" <<EOF
-
 [[credentials]]
 path = "$path"
 resource_uri = "$uri"
+
 EOF
   chmod 0644 "$CDH_CFG" || true
 }
@@ -166,12 +166,7 @@ for i in "$(seq 0 $((${#UUIDS[@]}-1)))"; do :; done 2>/dev/null || true
 
 # Remove all existing credentials sections while keeping other content
 if [ -f "$CDH_CFG" ]; then
-  awk '
-    /^\[\[credentials\]\]/ { in_cred=1; next }
-    in_cred && /^$/ { in_cred=0; next }
-    in_cred && /^(path|resource_uri) =/ { next }
-    !in_cred { print }
-  ' "$CDH_CFG" > "${CDH_CFG}.tmp"
+  sed '/^\[\[credentials\]\]/,$d' "$CDH_CFG" > "${CDH_CFG}.tmp"
   mv "${CDH_CFG}.tmp" "$CDH_CFG"
 fi
 

@@ -5,7 +5,7 @@ import subprocess
 from simplicitee import *
 from simplicitee.utils.configuration_file import *
 
-def create_ssh_command(ssh_config_path, ssh_config_host, command, vm_user_ip=(None, None), test=False):
+def create_ssh_command(ssh_config_path, ssh_config_host, command, vm_user_ip=(None, None), test=False, control_path="/tmp/ssh-%r@%h:%p"):
     """
     Build the SSH command list used to spawn a subprocess to execute a remote command.
 
@@ -30,7 +30,11 @@ def create_ssh_command(ssh_config_path, ssh_config_host, command, vm_user_ip=(No
     """
     ssh_base = [
         "ssh",
-        "-F", ssh_config_path
+        "-F", ssh_config_path,
+        # # try to reuse an existing connection
+        "-o", "ControlMaster=auto",
+        "-o", f"ControlPath={control_path}",
+        "-o", "ControlPersist=60",
     ]
     if test:
         ssh_base.extend([
@@ -192,7 +196,7 @@ def decode_ssh_returncode(ssh_command, returncode):
         return returncode
 
 
-def decode_output(stdout, stderr, returncode, logger=None, success_msg=None, failure_default_msg=None):
+def decode_output(stdout, stderr, returncode, logger=None, success_msg=None, failure_default_msg=None, decode_errs=True):
     """
     Decode stdout/stderr bytes into a human-friendly string and pair with exit code.
 
@@ -221,9 +225,12 @@ def decode_output(stdout, stderr, returncode, logger=None, success_msg=None, fai
                 logger.info(success_msg)
         return decoded, 0
     else:
-        out_msg = stdout.decode() if stdout else ""
-        err_msg = stderr.decode() if stderr else ""
-        combined = f"STDOUT: {out_msg}\nSTDERR: {err_msg}"
+        if decode_errs:
+            out_msg = stdout.decode() if stdout else ""
+            err_msg = stderr.decode() if stderr else ""
+            combined = f"STDOUT: {out_msg}\nSTDERR: {err_msg}"
+        else:
+            combined = ""
         if logger is not None:
             if combined:
                 logger.error(combined)

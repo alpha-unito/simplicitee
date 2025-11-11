@@ -8,9 +8,9 @@ from simplicitee.utils import get_logger
 log = get_logger('simplicitee', level=logging.INFO)
 
 MAX_ATTEMPTS = 1000
-ATTEMPT_DELAY_SECONDS = 5
+ATTEMPT_DELAY_SECONDS = 4
 
-def create_process(step_name, command, test=True, quiet=False, stdin=False):
+def create_process(step_name, command, test=True, quiet=False, stdin=False, vm_user_ip=None):
     # if quiet set logging level on None
     if quiet:
         previous_level = log.level 
@@ -35,11 +35,18 @@ def create_process(step_name, command, test=True, quiet=False, stdin=False):
     vm_ip = cfg.runtime.ip_address
     vm_username = cfg.vm.username
 
+    # allow callers to override the target VM user/ip (used when runtime hasn't
+    # been persisted yet or when caller wants to explicitly target a given IP)
+    if vm_user_ip is None:
+        target_user_ip = (vm_username, vm_ip)
+    else:
+        target_user_ip = vm_user_ip
+
     # create the SSH command
-    ssh_cmd = create_ssh_command(ssh_config_path, remote_host, command, (vm_username, vm_ip), test=test)
+    ssh_cmd = create_ssh_command(ssh_config_path, remote_host, command, target_user_ip, test=test)
     return execute_command(ssh_cmd, stdin=stdin)
 
-async def execute_on_vm(step_name, command, test=True, quiet=False, stdin=False, max_attempts=MAX_ATTEMPTS):
+async def execute_on_vm(step_name, command, test=True, quiet=False, stdin=False, max_attempts=MAX_ATTEMPTS, vm_user_ip=None, decode_errs=True):
     # if quiet set logging level on None
     if quiet:
         previous_level = log.level 
@@ -51,27 +58,30 @@ async def execute_on_vm(step_name, command, test=True, quiet=False, stdin=False,
         return
 
     attempt = 0
+    delay = ATTEMPT_DELAY_SECONDS
     while attempt < MAX_ATTEMPTS:
         attempt += 1
         try:
-            # build and spawn the SSH process via create_process()
             # create_process will construct the SSH command and return the coroutine from execute_command
-            proc_coro = create_process(step_name, command, test=test, quiet=quiet, stdin=stdin)
-            log.info(f"Executing command (attempt {attempt}/{MAX_ATTEMPTS})")
+            proc_coro = create_process(step_name, command, test=test, quiet=quiet, stdin=stdin, vm_user_ip=vm_user_ip)
+            log.info(f"Executing command {command}(attempt {attempt}/{MAX_ATTEMPTS})")
             process = await proc_coro
             stdout, stderr = await process.communicate()
             # decode returncode — pass the remote `command` (not the internal ssh wrapper)
             returncode = decode_ssh_returncode(command, process.returncode)
-            out = decode_output(stdout, stderr, returncode, logger=log, success_msg="Command executed successfully", failure_default_msg="Unknown error during command execution.")
-            if out[0] and out[1] == 0:
-                log.info(out[0])
-            if quiet: log.setLevel(previous_level)
+            out = decode_output(stdout, stderr, returncode, logger=None, success_msg="Command executed successfully", failure_default_msg="Unknown error during command execution.", decode_errs=decode_errs)
+            # log.error(f"##### Command output: {out[0]}, return code: {out[1]}")
+            if out[1] == 0:
+                if out[0]:
+                    log.info(out[0])
+                    if quiet: log.setLevel(previous_level)
+            else:
+                if decode_errs:
+                    log.warning(f"Waiting {delay} seconds for retry {command} in VM {step_name}")
+                    await asyncio.sleep(delay)
+                    delay = delay + delay/2
+                    continue
             return out
         except Exception as e:
-            log.warning(f"Command execution failed (attempt {attempt}/{MAX_ATTEMPTS}): {e}")
-            if attempt >= MAX_ATTEMPTS:
-                log.error(f"Max attempts ({MAX_ATTEMPTS}) reached. Giving up.")
-                if quiet: log.setLevel(previous_level)
-                return ("", 1)
-            log.info(f"Retrying in {ATTEMPT_DELAY_SECONDS} seconds...")
-            await asyncio.sleep(ATTEMPT_DELAY_SECONDS)
+            log.error(f"Exception during command execution {command} in VM {step_name} (attempt {attempt}/{MAX_ATTEMPTS}): {e}")
+            await asyncio.sleep(delay)

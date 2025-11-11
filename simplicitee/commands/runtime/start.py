@@ -15,6 +15,7 @@ from simplicitee.utils.configuration_file import *
 from simplicitee.utils.policy_resource import *
 from simplicitee import *
 from simplicitee.utils import get_logger
+from simplicitee.commands.runtime.exec import execute_on_vm
 log = get_logger('simplicitee', level=logging.INFO)
 
 async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde=True, check_existing=True):
@@ -319,69 +320,37 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde=True, 
         "-lc",
         heredoc_cmd,
     ]
-    echo_retry_timeout = 60
-    echo_retry_interval = 1
-    elapsed = 0
-    echo_succeeded = False
-    while elapsed < echo_retry_timeout:
-        try:
-            ssh_echo_command = create_ssh_command(ssh_config_path, remote_host, echo_shell_cmd, (cfg.vm.username, ip_address), test=True)
-            process = await execute_command(ssh_echo_command, stdin=False)
-            stdout, stderr = await process.communicate()
-            returncode = decode_ssh_returncode(ssh_echo_command, process.returncode)
-            out = decode_output(stdout, stderr, returncode, logger=None, success_msg="Command line stored successfully", failure_default_msg="Failed to store command line in the VM")
-            if out[1] == 0:
-                echo_succeeded = True
-                log.info("Echo command executed successfully inside VM")
-                break
-        except Exception as e:
-            log.debug(f"Attempt to write cmdline failed (elapsed {elapsed}s): {e}")
-
-        await asyncio.sleep(echo_retry_interval)
-        elapsed += echo_retry_interval
-    if not echo_succeeded:
-        log.error(f"Timeout ({echo_retry_timeout}s) waiting for VM to accept cmdline write")
+    # override vm user ip
+    out = await execute_on_vm(step_name, echo_shell_cmd, test=True, quiet=False, stdin=False, vm_user_ip=(cfg.vm.username, ip_address))
+    if out[1] == 0:
+        log.info(f"Echo command executed successfully inside VM {step_name}")
+    else:
+        log.error(f"Failed to write cmdline inside VM {step_name}: {out[0]}")
         return
 
-    # Poll to check VM is ready (disks mounted and unlocked)
-    log.info("Waiting for VM disks to be unlocked and mounted")
-    poll_timeout = 30
-    poll_interval = 1
-    elapsed_time = 0
+    # poll to check VM is ready (disks mounted and unlocked)
+    log.info(f"Waiting for VM {step_name} disks to be unlocked and mounted")
+    numbers_of_reads = 30
     disk_unlock_complete = False
-    while elapsed_time < poll_timeout:
-        try:
-            # Check if the unlock_disks.log contains FINISHED
-            check_cmd = ["cat", SIMPLICITEE_UNLOCK_DISKS_LOG_PATH]
-            ssh_check_command = create_ssh_command(ssh_config_path, remote_host, check_cmd, (cfg.vm.username, ip_address), test=True)
-            process = await execute_command(ssh_check_command, stdin=False)
-            stdout, stderr = await process.communicate()
-            returncode = decode_ssh_returncode(ssh_check_command, process.returncode)
-            
-            if returncode == 0 and stdout:
-                output = stdout.decode('utf-8', errors='ignore')
-                if "FINISHED" in output:
-                    log.info("Disk unlock completed successfully")
-                    disk_unlock_complete = True
-                    break
-                if "ERROR" in output:
-                    log.error("Error encountered during disk unlock inside the VM.")
-                    log.error(f"Details of the log {SIMPLICITEE_UNLOCK_DISKS_LOG_PATH}:\n{output}")
-                    return
-            
-            # Wait before next poll
-            await asyncio.sleep(poll_interval)
-            elapsed_time += poll_interval
-            
-        except Exception as e:
-            log.debug(f"Polling attempt failed (elapsed: {elapsed_time}s): {e}")
-            await asyncio.sleep(poll_interval)
-            elapsed_time += poll_interval
-    
+    check_cmd = ["cat", SIMPLICITEE_UNLOCK_DISKS_LOG_PATH]
+    for _ in range(numbers_of_reads):
+        out = await execute_on_vm(step_name, check_cmd, test=True, quiet=False, stdin=False, vm_user_ip=(cfg.vm.username, ip_address))
+        if out[1] == 0:
+            output = out[0]
+            if "FINISHED" in output:
+                disk_unlock_complete = True
+                log.info(f"VM {step_name} disks unlocked and mounted (FINISHED detected)")
+                break
+            elif "ERROR" in output:
+                log.error(f"Error found in unlock_disks log inside VM {step_name}\n: {output}")
+                return
+            else:
+                log.info(f"Disk unlock not yet complete inside VM {step_name}, retrying in 5 seconds")
+                await asyncio.sleep(5)
     if not disk_unlock_complete:
-        log.error(f"Timeout ({poll_timeout}s) reached while waiting for disk unlock completion. The VM is not launched properly.")
+        log.error(f"After {numbers_of_reads} reads the VM did not unlock disks. Output of the log of the disks:\n{output}")
         return
-    
+
     # Save runtime configuration
     log.info("Saving runtime in the configuration file")
     cfg = mgr.update("runtime.vcpu", vcpu)
