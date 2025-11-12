@@ -5,7 +5,7 @@ import subprocess
 from simplicitee import *
 from simplicitee.utils.configuration_file import *
 
-def create_ssh_command(ssh_config_path, ssh_config_host, command, vm_user_ip=(None, None), test=False, control_path="/tmp/ssh-%r@%h:%p"):
+def create_ssh_command(ssh_config_path, ssh_config_host, command, vm_user_ip=(None, None), test=False, control_path="/tmp/ssh-%C"):
     """
     Build the SSH command list used to spawn a subprocess to execute a remote command.
 

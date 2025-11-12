@@ -41,7 +41,7 @@ async def attach(step_name):
 	vm_ip = getattr(cfg.runtime, 'ip_address', None)
 
 	# ssh command without a remote shell command for interactive session
-	ssh_cmd = create_ssh_command(ssh_config_path, remote_host, [], (vm_username, vm_ip), test=True)
+	ssh_cmd = create_ssh_command(ssh_config_path, remote_host, [], (vm_username, vm_ip), test=True, control_path=f"/tmp/ssh-attach-{step_name}")
 	# tty allocation flags (-t -t) are present
 	ssh_cmd[1:1] = ["-t", "-t"]
 	cmd_to_run = " ".join(shlex.quote(x) for x in ssh_cmd)

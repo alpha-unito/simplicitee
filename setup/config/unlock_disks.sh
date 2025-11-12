@@ -17,6 +17,7 @@ CDH_BIN="/usr/local/bin/confidential-data-hub"
 
 AA_CFG="/opt/guest-conf/aa.toml"
 CDH_CFG="/opt/guest-conf/cdh.toml"
+CDH_CFG_TO_APPLY="/opt/guest-conf/cdh_apply.toml"
 
 CDH_KEY_DIR="/run/confidential-containers/cdh"
 
@@ -40,22 +41,14 @@ ensure_dirs() {
 
 append_credential_to_cdh() {
   local path="$1" uri="$2"
-#   if [ ! -f "$CDH_CFG" ]; then
-#     LOG "Creating minimal $CDH_CFG"
-#     cat >"$CDH_CFG" <<'EOF'
-# # Minimal CDH config. If you already have one, this script will only append credentials.
-# # Add/adjust your KBS and AA endpoints in aa.toml/cdh.toml as needed.
-# EOF
-#   fi
-
   # Append a credential block for this key
-  cat >>"$CDH_CFG" <<EOF
+  cat >>"$CDH_CFG_TO_APPLY" <<EOF
 [[credentials]]
 path = "$path"
 resource_uri = "$uri"
 
 EOF
-  chmod 0644 "$CDH_CFG" || true
+  chmod 0644 "$CDH_CFG_TO_APPLY" || true
 }
 
 start_if_absent() {
@@ -125,6 +118,8 @@ LOG "unlock_disks.sh starting"
 
 ensure_dirs
 
+cp "$CDH_CFG" "$CDH_CFG_TO_APPLY"
+
 # Parse step name
 STEP_NAME="$(get_cmd_arg step || true)"
 if [ -z "$STEP_NAME" ]; then
@@ -164,12 +159,6 @@ done
 need_kbs=false
 for i in "$(seq 0 $((${#UUIDS[@]}-1)))"; do :; done 2>/dev/null || true
 
-# Remove all existing credentials sections while keeping other content
-if [ -f "$CDH_CFG" ]; then
-  sed '/^\[\[credentials\]\]/,$d' "$CDH_CFG" > "${CDH_CFG}.tmp"
-  mv "${CDH_CFG}.tmp" "$CDH_CFG"
-fi
-
 # Append credentials for LUKS disks
 for idx in $(seq 0 $((${#UUIDS[@]}-1))); do
   uuid="${UUIDS[$idx]}"
@@ -193,7 +182,7 @@ if $need_kbs; then
     exit 1
   fi
   start_if_absent "$AA_BIN" --config-file "$AA_CFG"
-  start_if_absent "$CDH_BIN" -c "$CDH_CFG"
+  start_if_absent "$CDH_BIN" -c "$CDH_CFG_TO_APPLY"
 fi
 
 # Resolve device paths and categorize disks

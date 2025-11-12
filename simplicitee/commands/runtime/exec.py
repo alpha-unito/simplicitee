@@ -43,7 +43,7 @@ def create_process(step_name, command, test=True, quiet=False, stdin=False, vm_u
         target_user_ip = vm_user_ip
 
     # create the SSH command
-    ssh_cmd = create_ssh_command(ssh_config_path, remote_host, command, target_user_ip, test=test)
+    ssh_cmd = create_ssh_command(ssh_config_path, remote_host, command, target_user_ip, test=test, control_path=f"/tmp/ssh-{step_name}")
     return execute_command(ssh_cmd, stdin=stdin)
 
 async def execute_on_vm(step_name, command, test=True, quiet=False, stdin=False, max_attempts=MAX_ATTEMPTS, vm_user_ip=None, decode_errs=True):

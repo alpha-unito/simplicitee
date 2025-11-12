@@ -28,9 +28,17 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
         memory (int): Amount of memory to allocate for the VM in bytes.
         ip_address (str): Static IP address to assign to the VM.
         mac_address (str): MAC address to assign to the VM.
-        fde (str): "" or "enc" or "integ" to indicate whether the image is plain, encrypted, or integrity-protected.
+        fde (str): "plain" or "enc" or "integ" to indicate whether the image is plain, encrypted, or integrity-protected.
     """
-    log.info(f"Extras provided for deployment: {extra}")
+    # if some extra kwargs are provided, log them
+    nocc = ""
+    if extra:
+        log.info("Extra deployment parameter:")
+        for key, value in extra.items():
+            log.info(f"  {key}: {value}")
+        nocc = extra['extra'].get("nocc", "")
+
+    # check that step folder exists
     step_folder_path = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name)
     if not os.path.exists(step_folder_path):
         log.error(f"Step folder does not exist: {step_folder_path}")
@@ -198,19 +206,29 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
         if out[1]: return
     
     elif hardware_type == "snp":
-        log.info("Calculating SEV-SNP measurement")
         cpu_family = cfg.snp.cpu_family
-        result = calculate_sev_measurment(vcpu, cpu_family, step_ovmf, step_kernel, step_initrd, cmdline_for_measurement, hardware_type)
-        log.info(f"SEV-SNP Measurement (base64): {result}")
-        tok = Cpu0Token.model_validate({
-            "ear.status": "affirming",
-            "ear.trustworthiness-vector": {"hardware": 2, "configuration": 2},
-            "ear.veraison.annotated-evidence": {
-                "snp": {"measurement": f"{result}"}
-            }
-        })
-        tok_mgr = RegoResourcePolicyFile(SIMPLICITEE_RESOURCE_POLICY_FILE)
-        tok_mgr.add_allow_for_resource(f"/{step_name}/keys/", tok)
+        if nocc == "":
+            log.info("Calculating SEV-SNP measurement")
+            result = calculate_sev_measurment(vcpu, cpu_family, step_ovmf, step_kernel, step_initrd, cmdline_for_measurement, hardware_type)
+            log.info(f"SEV-SNP Measurement (base64): {result}")
+            tok = Cpu0Token.model_validate({
+                "ear.status": "affirming",
+                "ear.trustworthiness-vector": {"hardware": 2, "configuration": 2},
+                "ear.veraison.annotated-evidence": {
+                    "snp": {"measurement": f"{result}"}
+                }
+            })
+            tok_mgr = RegoResourcePolicyFile(SIMPLICITEE_RESOURCE_POLICY_FILE)
+            tok_mgr.add_allow_for_resource(f"/{step_name}/keys/", tok)
+            log.info("Deploying VM in SEV-SNP mode")
+            qemu_command = f"{hypervisor} -enable-kvm -cpu {cpu_family} -machine q35 -smp {vcpu} -m {memory}M -no-reboot -bios {remote_step_ovmf} -netdev bridge,id=vmnic,br=virbr0 -device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic,romfile=,mac={mac_address} -device virtio-scsi-pci,id=scsi0,disable-legacy=on,iommu_platform=true -drive file={remote_step_image},if=none,id=root_disk,format=qcow2 -device scsi-hd,drive=root_disk,bootindex=1 {qemu_disk_command} -machine memory-encryption=sev0,vmport=off -object memory-backend-memfd,id=ram1,size={memory}M,share=true,prealloc=false -machine memory-backend=ram1 -object sev-snp-guest,id=sev0,policy=0x30000,cbitpos=51,reduced-phys-bits=1{kernel_hashes_option} -vga none -display none -daemonize {qemu_direct_command} {qemu_append_command}"
+            log.info(f"Starting VM with command: {qemu_command}")
+        else:
+            tok_mgr = RegoResourcePolicyFile(SIMPLICITEE_RESOURCE_POLICY_FILE)
+            tok_mgr.add_allow_for_resource(f"/{step_name}/keys/", None)
+            log.info("Deploying VM in without SEV-SNP mode")
+            qemu_command = f"{hypervisor} -enable-kvm -cpu {cpu_family} -machine q35,vmport=off -smp {vcpu} -m {memory}M -no-reboot -netdev bridge,id=vmnic,br=virbr0 -device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic,romfile=,mac={mac_address} -device virtio-scsi-pci,id=scsi0,disable-legacy=on,iommu_platform=true -drive file={remote_step_image},if=none,id=root_disk,format=qcow2 -device scsi-hd,drive=root_disk,bootindex=1 {qemu_disk_command} -vga none -display none -daemonize {qemu_direct_command} {qemu_append_command}"
+            log.info(f"Starting VM with command: {qemu_command}")
 
         # applying the new resource policy to the KBS
         log.info("Applying updated resource policy to KBS")
@@ -225,65 +243,81 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
         ]
         execute_local_command(kbs_cmd, logger=log)
 
-        log.info("Deploying VM in SEV-SNP mode")
-        qemu_command = f"{hypervisor} -enable-kvm -cpu {cpu_family} -machine q35 -smp {vcpu} -m {memory}M -no-reboot -bios {remote_step_ovmf} -netdev bridge,id=vmnic,br=virbr0 -device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic,romfile=,mac={mac_address} -device virtio-scsi-pci,id=scsi0,disable-legacy=on,iommu_platform=true -drive file={remote_step_image},if=none,id=root_disk,format=qcow2 -device scsi-hd,drive=root_disk,bootindex=1 {qemu_disk_command} -machine memory-encryption=sev0,vmport=off -object memory-backend-memfd,id=ram1,size={memory}M,share=true,prealloc=false -machine memory-backend=ram1 -object sev-snp-guest,id=sev0,policy=0x30000,cbitpos=51,reduced-phys-bits=1{kernel_hashes_option} -vga none -display none -daemonize {qemu_direct_command} {qemu_append_command}"
-        log.info(f"Starting VM with command: {qemu_command}")
-
         ssh_qemu_command = create_ssh_command(ssh_config_path, remote_host, qemu_command.split(" "), (None, None), test=False)
         process = await execute_command(ssh_qemu_command, stdin=False)
         stdout, stderr = await process.communicate()
         returncode = decode_ssh_returncode(ssh_qemu_command, process.returncode)
-        out = decode_output(stdout, stderr, returncode, logger=log, success_msg="VM started successfully in SEV-SNP mode", failure_default_msg="Failed to start VM in SEV-SNP mode")
+        out = decode_output(stdout, stderr, returncode, logger=log, success_msg=f"VM {step_name} started successfully", failure_default_msg=f"Failed to start VM {step_name}")
         if out[1]: return
 
     elif hardware_type == "tdx":
         log.info("Deploying VM in TDX mode")
         # Build the command as a string to properly handle the JSON object through shell the JSON object needs to be in single quotes with double quotes inside for proper shell parsing
         tdx_json = '{"qom-type":"tdx-guest","id":"tdx","quote-generation-socket":{"type":"vsock","cid":"2","port":"4050"}}'
-        log.info("Checking for free CID in the remote host")
-        cid = await find_free_cid(cfg)
-        if cid == 0: return
-        qemu_command = (
-            f"{hypervisor} -cpu host -accel kvm "
-            f"-machine q35,kernel_irqchip=split,confidential-guest-support=tdx,memory-backend=mem0 "
-            f"-m {memory}M -smp {vcpu} "
-            f"-object '{tdx_json}' "
-            f"-object memory-backend-ram,id=mem0,size={memory}M "
-            f"-bios {remote_step_ovmf} "
-            f"-netdev bridge,id=vmnic,br=virbr0 "
-            f"-device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic,romfile=,mac={mac_address} "
-            f"-device virtio-scsi-pci,id=scsi0,disable-legacy=on,iommu_platform=true "
-            f"-drive file={remote_step_image},if=none,id=root_disk,format=qcow2 "
-            f"-device scsi-hd,drive=root_disk,bootindex=1 "
-            f"{qemu_disk_command}"
-            f"-device vhost-vsock-pci,guest-cid={cid} "
-            f"-nographic -vga none -display none -daemonize -nodefaults "
-            f"{qemu_direct_command}"
-            f"{qemu_append_command}"
-        )
+        if nocc == "":
+            log.info("Checking for free CID in the remote host")
+            cid = await find_free_cid(cfg)
+            if cid == 0: return
+            qemu_command = (
+                f"{hypervisor} -cpu host -accel kvm "
+                f"-machine q35,kernel_irqchip=split,confidential-guest-support=tdx,memory-backend=mem0 "
+                f"-m {memory}M -smp {vcpu} "
+                f"-object '{tdx_json}' "
+                f"-object memory-backend-ram,id=mem0,size={memory}M "
+                f"-bios {remote_step_ovmf} "
+                f"-netdev bridge,id=vmnic,br=virbr0 "
+                f"-device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic,romfile=,mac={mac_address} "
+                f"-device virtio-scsi-pci,id=scsi0,disable-legacy=on,iommu_platform=true "
+                f"-drive file={remote_step_image},if=none,id=root_disk,format=qcow2 "
+                f"-device scsi-hd,drive=root_disk,bootindex=1 "
+                f"{qemu_disk_command}"
+                f"-device vhost-vsock-pci,guest-cid={cid} "
+                f"-nographic -vga none -display none -daemonize -nodefaults "
+                f"{qemu_direct_command}"
+                f"{qemu_append_command}"
+            )
 
-        log.info("Calculating TDX measurements")
-        metadata_file = create_tdx_config_for_measurement(vcpu, memory, step_ovmf, step_kernel, step_initrd, cmdline_for_measurement)
-        measurements = calculate_tdx_measurement(metadata_file)
+            log.info("Calculating TDX measurements")
+            metadata_file = create_tdx_config_for_measurement(vcpu, memory, step_ovmf, step_kernel, step_initrd, cmdline_for_measurement)
+            measurements = calculate_tdx_measurement(metadata_file)
 
-        tok = Cpu0Token.model_validate({
-            "ear.status": "affirming",
-            "ear.trustworthiness-vector": {"hardware": 2, "configuration": 2},
-            "ear.veraison.annotated-evidence": {
-                "tdx" : {
-                    "quote": {
-                        "body": {
-                            "mr_td": f"{measurements.get('MRTD')}",
-                            "rtmr_1": f"{measurements.get('RTMR1')}",
-                            "rtmr_2": f"{measurements.get('RTMR2')}"
+            tok = Cpu0Token.model_validate({
+                "ear.status": "affirming",
+                "ear.trustworthiness-vector": {"hardware": 2, "configuration": 2},
+                "ear.veraison.annotated-evidence": {
+                    "tdx" : {
+                        "quote": {
+                            "body": {
+                                "mr_td": f"{measurements.get('MRTD')}",
+                                "rtmr_1": f"{measurements.get('RTMR1')}",
+                                "rtmr_2": f"{measurements.get('RTMR2')}"
+                            }
                         }
                     }
                 }
-            }
-        })
-        tok_mgr = RegoResourcePolicyFile(SIMPLICITEE_RESOURCE_POLICY_FILE)
-        tok_mgr.add_allow_for_resource(f"/{step_name}/keys/", tok)
-        
+            })
+            tok_mgr = RegoResourcePolicyFile(SIMPLICITEE_RESOURCE_POLICY_FILE)
+            tok_mgr.add_allow_for_resource(f"/{step_name}/keys/", tok)
+        else:
+            qemu_command = (
+                f"{hypervisor} -cpu host -accel kvm "
+                f"-machine q35,kernel_irqchip=split "
+                f"-m {memory}M -smp {vcpu} "
+                f"-bios {remote_step_ovmf} "
+                f"-netdev bridge,id=vmnic,br=virbr0 "
+                f"-device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic,romfile=,mac={mac_address} "
+                f"-device virtio-scsi-pci,id=scsi0,disable-legacy=on,iommu_platform=true "
+                f"-drive file={remote_step_image},if=none,id=root_disk,format=qcow2 "
+                f"-device scsi-hd,drive=root_disk,bootindex=1 "
+                f"{qemu_disk_command}"
+                f"-nographic -vga none -display none -daemonize -nodefaults "
+                f"{qemu_direct_command}"
+                f"{qemu_append_command}"
+            )
+
+            tok_mgr = RegoResourcePolicyFile(SIMPLICITEE_RESOURCE_POLICY_FILE)
+            tok_mgr.add_allow_for_resource(f"/{step_name}/keys/", None)
+
         # applying the new resource policy to the KBS
         log.info("Applying updated resource policy to KBS")
         kbs_cmd = [
@@ -358,7 +392,7 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
     cfg = mgr.update("runtime.ip_address", ip_address)
     cfg = mgr.update("runtime.mac_address", mac_address)
     cfg = mgr.update("runtime.fde", fde)
-    if hardware_type == "tdx":
+    if hardware_type == "tdx" and nocc == "":
         cfg = mgr.update("tdx.cid", cid)
 
 def calculate_sev_measurment(vcpu, cpu_family, ovmf, kernel, initrd, cmdline, hardware_type):

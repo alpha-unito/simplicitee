@@ -3,17 +3,19 @@
   "$id": "https://streamflow.di.unito.it/schemas/plugins/simplicitee/simplicitee.json",
   "type": "object",
   "properties": {
-    "checkExisting": {
-      "type": "boolean",
-      "title": "Check boot components existence",
-      "description": "Check if boot components exist on the remote VM.",
-      "default": "True"
+    "extra": {
+      "type": "object",
+      "title": "Extra parameters",
+      "description": "Additional parameters to pass to the SimpliciTEE deployment.",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "default": {}
     },
     "fde": {
-      "type": "boolean",
+      "type": "string",
       "title": "Full Disk Encryption",
-      "description": "Enable or disable Full Disk Encryption on the virtual machine main disk.",
-      "default": "True"
+      "description": "Type of disk encryption to use on the virtual machine. Can be: 'plain', 'enc' or 'integ'."
     },
     "ipAddress": {
       "type": "string",
@@ -42,6 +44,7 @@
     }
   },
   "required": [
+    "fde",
     "ipAddress",
     "macAddress",
     "memory",

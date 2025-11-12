@@ -28,12 +28,13 @@ class SimpliciTEEConnector(BaseConnector):
         self,
         deployment_name: str,
         config_dir: str,
+        fde: str,
         ipAddress: str,
         macAddress: str,
         memory: int,
         stepName: str,
         vcpu: int,
-        fde: str,
+        extra: MutableMapping[str, str] | None = None,
         transferBufferSize: int = 2**16,
     ):
         super().__init__(
@@ -47,6 +48,7 @@ class SimpliciTEEConnector(BaseConnector):
         self.memory: int = memory
         self.vcpu: int = vcpu
         self.step_name: str = stepName
+        self.extra: MutableMapping[str, str] = extra or {}
         self.location: AvailableLocation | None = None
 
     async def deploy(self, external: bool) -> None:
@@ -58,6 +60,7 @@ class SimpliciTEEConnector(BaseConnector):
                 memory=self.memory,
                 vcpu=self.vcpu,
                 step_name=self.step_name,
+                extra=self.extra
             )
 
     @classmethod
@@ -74,6 +77,14 @@ class SimpliciTEEConnector(BaseConnector):
     ) -> MutableMapping[str, AvailableLocation]:
         if self.location is None:
             vm_info = await inspect_vm(self.step_name)
+            # vm_info = {
+            #     "hostname": f"{self.step_name}-vm",
+            #     "nproc": self.vcpu,
+            #     "memory_mb": self.memory,
+            #     "disks": {
+            #         "/": 1024 * 1024 * 1024,  # Placeholder value; replace with actual disk size retrieval if needed
+            #     },
+            # }
             self.location = {
                 self.step_name: AvailableLocation(
                     name=self.step_name,
@@ -167,4 +178,5 @@ class SimpliciTEEConnector(BaseConnector):
 
     async def undeploy(self, external: bool) -> None:
         if not external:
+            pass
             # await teardown_vm(step_name=self.step_name,force=True)

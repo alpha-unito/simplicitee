@@ -322,7 +322,7 @@ def prepare_data(step_name, data_file=None):
             if disk_type == "plain":
                 # No encryption - just create filesystem directly
                 log.info("[3/6] Creating ext4 filesystem (no encryption)")
-                execute_local_command(["mkfs.ext4", "-c", "5", "-J", "size=16", "-L", f"{disk_name}fs", nbd_device], logger=log)
+                execute_local_command(["mkfs.ext4", "-L", f"{disk_name}fs", nbd_device], logger=log)
                 
                 # Get filesystem UUID
                 log.info("Reading filesystem UUID")
