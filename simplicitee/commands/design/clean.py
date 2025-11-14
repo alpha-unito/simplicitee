@@ -8,10 +8,17 @@ from simplicitee import *
 from simplicitee.utils import get_logger
 log = get_logger('simplicitee', level=logging.INFO)
 
-async def clean(step_name, local=False, remote=True):
+async def clean(step_name, local=False, remote=False):
     if not local and not remote:
         log.error("At least one of local or remote must be True.")
         return
+
+    if local and not remote:
+        log.warning("Cleaning only the local step folder may lead to inconsistencies if the remote folder is not cleaned as well. Do you want to proceed? (y/n)")
+        answer = input().strip().lower()
+        if answer != 'y':
+            log.info("Operation cancelled by user.")
+            return
 
     if remote:
         # load the configuration file

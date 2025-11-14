@@ -13,6 +13,13 @@ from simplicitee.utils.ssh import execute_local_command
 
 log = get_logger('simplicitee', level=logging.INFO)
 
+def run_root(cmd, logger=None, **kwargs):
+    """
+    Run a command with root privileges (via sudo) if we're not already root.
+    """
+    if os.geteuid() != 0 and cmd and cmd[0] != "sudo":
+        cmd = ["sudo"] + cmd
+    return execute_local_command(cmd, logger=logger, **kwargs)
 
 class DataEncryptionCleanup:
     """Context manager for cleanup operations during data encryption."""
@@ -31,10 +38,10 @@ class DataEncryptionCleanup:
         
         # Unmount if mounted
         try:
-            result = execute_local_command(["mountpoint", "-q", self.mount_point], 
+            result = run_root(["mountpoint", "-q", self.mount_point], 
                                          check=False, capture_output=True)
             if result.returncode == 0:  # Is mounted
-                execute_local_command(["umount", "-R", self.mount_point], 
+                run_root(["umount", "-R", self.mount_point], 
                                     logger=self.logger, check=False, capture_output=True)
         except Exception:
             pass
@@ -42,17 +49,17 @@ class DataEncryptionCleanup:
         # Close LUKS if needed
         if self.mapper_name:
             try:
-                result = execute_local_command(["cryptsetup", "status", self.mapper_name], 
+                result = run_root(["cryptsetup", "status", self.mapper_name], 
                                     check=False, capture_output=True)
                 if result.returncode == 0:
-                    execute_local_command(["cryptsetup", "luksClose", self.mapper_name], 
+                    run_root(["cryptsetup", "luksClose", self.mapper_name], 
                                         logger=self.logger, check=False, capture_output=True)
             except Exception:
                 pass
         
         # Detach NBD
         try:
-            execute_local_command(["qemu-nbd", "-d", self.nbd_device], 
+            run_root(["qemu-nbd", "-d", self.nbd_device], 
                                 logger=self.logger, check=False, capture_output=True)
         except Exception:
             pass
@@ -60,7 +67,7 @@ class DataEncryptionCleanup:
         # Remove mount point
         try:
             if os.path.exists(self.mount_point):
-                result = execute_local_command(["mountpoint", "-q", self.mount_point], 
+                result = run_root(["mountpoint", "-q", self.mount_point], 
                                               check=False, capture_output=True)
                 if result.returncode != 0:  # Not a mountpoint
                     os.rmdir(self.mount_point)
@@ -68,7 +75,7 @@ class DataEncryptionCleanup:
             pass
 
 
-def prepare_data(step_name, data_file=None):
+def prepare_data(step_name, data_file):
     """
     Create multiple disk images with different encryption types based on specifications.
     
@@ -88,7 +95,7 @@ def prepare_data(step_name, data_file=None):
         name = "d1"
         remote_mount = "/mnt/disk1"
         files = ["/path/to/file1", "/path/to/dir"]
-        type = "integrity"  # or "plain" or "confidential"
+        type = "integ"  # or "plain" or "enc"
         # Optional per-disk overhead. Can be a fractional value (e.g. 0.2 for 20%)
         # or a percentage string (e.g. "20%"). If omitted, default 0.2 (20%) is used.
         overhead = 0.15
@@ -97,27 +104,28 @@ def prepare_data(step_name, data_file=None):
         int: 0 on success, 1 on failure
     """
     # Check root privileges
-    if os.geteuid() != 0:
-        log.error("This function must be run as root (sudo).")
-        return 1
+    # if os.geteuid() != 0:
+    #     log.error("This function must be run as root (sudo).")
+    #     return 1
     
     # Detect the actual user's home directory when running with sudo
-    sudo_user = os.environ.get('SUDO_USER')
-    if sudo_user:
-        import pwd
-        user_home = pwd.getpwnam(sudo_user).pw_dir
-        simplicitee_folder = os.path.join(user_home, SIMPLICITEE_FOLDER_NAME)
-        steps_folder = os.path.join(simplicitee_folder, SIMPLICITEE_STEPS_FOLDER_NAME)
-        log.info(f"Running with sudo - using {sudo_user}'s home directory: {user_home}")
-    else:
-        simplicitee_folder = SIMPLICITEE_FOLDER
-        steps_folder = SIMPLICITEE_STEPS_FOLDER
+    # sudo_user = os.environ.get('SUDO_USER')
+    # if sudo_user:
+    #     import pwd
+    #     user_home = pwd.getpwnam(sudo_user).pw_dir
+    #     simplicitee_folder = os.path.join(user_home, SIMPLICITEE_FOLDER_NAME)
+    #     steps_folder = os.path.join(simplicitee_folder, SIMPLICITEE_STEPS_FOLDER_NAME)
+    #     log.info(f"Running with sudo - using {sudo_user}'s home directory: {user_home}")
+    # else:
+        # simplicitee_folder = SIMPLICITEE_FOLDER
+        # steps_folder = SIMPLICITEE_STEPS_FOLDER
     
-    # Verify data_file exists
-    if not data_file:
-        log.error("data_file must be provided")
-        return 1
-    
+    # check if the step folder and configuration file exist
+    step_folder_path = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name)
+    if not os.path.exists(step_folder_path):
+        log.error(f"Step folder does not exist: {step_folder_path}")
+        return
+
     if not os.path.exists(data_file):
         log.error(f"Data file does not exist: {data_file}")
         return 1
@@ -156,7 +164,7 @@ def prepare_data(step_name, data_file=None):
         if 'type' not in disk:
             log.error(f"Disk '{disk.get('name')}' missing 'type' field")
             return 1
-        if disk['type'] not in ['plain', 'confidential', 'integrity']:
+        if disk['type'] not in ['plain', 'enc', 'integ']:
             log.error(f"Disk '{disk.get('name')}' has invalid type: {disk['type']}")
             return 1
         if 'username' not in disk:
@@ -169,11 +177,8 @@ def prepare_data(step_name, data_file=None):
                 log.error(f"File or folder does not exist: {file_path}")
                 return 1
     
-    # Define paths
-    step_folder = os.path.join(steps_folder, step_name)
-    
-    # Load configuration file
-    config_file_path = os.path.join(step_folder, SIMPLICITEE_STEP_CONF_FILENAME)
+    # Load existing configuration
+    config_file_path = os.path.join(step_folder_path, SIMPLICITEE_STEP_CONF_FILENAME)
     mgr = ConfigManager(config_file_path)
     cfg = mgr.load()
 
@@ -215,6 +220,10 @@ def prepare_data(step_name, data_file=None):
         specified_mount_points.add(mount_point)
         specified_disk_names.add(disk_name)
     
+    # Base directory for mountpoints (user-writable, instead of /mnt/...)
+    base_mnt = os.path.join(tempfile.gettempdir(), "simplicitee_data")
+    os.makedirs(base_mnt, exist_ok=True)
+
     # Process each disk
     nbd_base = 2
     for disk_idx, disk_spec in enumerate(disks_spec):
@@ -257,7 +266,7 @@ def prepare_data(step_name, data_file=None):
         fs_overhead = 100 * 1024 * 1024
         total_base = total_size + fs_overhead
         base_percent = 0.05
-        if disk_type == 'integrity':
+        if disk_type == 'integ':
             base_percent += 0.05
         component_a = total_base * base_percent
 
@@ -295,10 +304,11 @@ def prepare_data(step_name, data_file=None):
         log.info(f"Required image size (final, aligned): {required_size/1024/1024:.2f} MiB")
     
         # Define disk-specific paths
-        disk_img = os.path.join(step_folder, f"{disk_name}.qcow2")
-        disk_key = os.path.join(step_folder, f"{disk_name}.key")
+        disk_img = os.path.join(step_folder_path, f"{disk_name}.qcow2")
+        disk_key = os.path.join(step_folder_path, f"{disk_name}.key")
         nbd_device = f"/dev/nbd{nbd_base + disk_idx}"
-        mount_point = f"/mnt/{disk_name}_enc"
+        # mount_point = f"/mnt/{disk_name}_enc"
+        mount_point = os.path.join(base_mnt, f"{disk_name}_enc")
         mapper_name = f"luks_{disk_name}" if disk_type != "plain" else None
 
         log.info(f"Creating disk image: {disk_img}")
@@ -311,9 +321,9 @@ def prepare_data(step_name, data_file=None):
             
             # Step 2: Attach NBD device
             log.info("[2/6] Attaching NBD device")
-            execute_local_command(["modprobe", "nbd", "max_part=32"], logger=log, check=False)
-            execute_local_command(["qemu-nbd", "-d", nbd_device], logger=log, check=False)
-            execute_local_command(["qemu-nbd", "-c", nbd_device, disk_img], logger=log)
+            run_root(["modprobe", "nbd", "max_part=32"], logger=log, check=False)
+            run_root(["qemu-nbd", "-d", nbd_device], logger=log, check=False)
+            run_root(["qemu-nbd", "-c", nbd_device, disk_img], logger=log)
             execute_local_command(["sleep", "2"], logger=log)
 
             luks_uuid = None
@@ -322,18 +332,18 @@ def prepare_data(step_name, data_file=None):
             if disk_type == "plain":
                 # No encryption - just create filesystem directly
                 log.info("[3/6] Creating ext4 filesystem (no encryption)")
-                execute_local_command(["mkfs.ext4", "-L", f"{disk_name}fs", nbd_device], logger=log)
+                run_root(["mkfs.ext4", "-L", f"{disk_name}fs", nbd_device], logger=log)
                 
                 # Get filesystem UUID
                 log.info("Reading filesystem UUID")
-                result = execute_local_command(["blkid", "-s", "UUID", "-o", "value", nbd_device], 
+                result = run_root(["blkid", "-s", "UUID", "-o", "value", nbd_device], 
                                               logger=log, capture_output=True)
                 fs_uuid = result.stdout.decode().strip()
                 log.info(f"Filesystem UUID: {fs_uuid}")
                 
                 log.info("[4/6] Mounting filesystem")
                 os.makedirs(mount_point, exist_ok=True)
-                execute_local_command(["mount", nbd_device, mount_point], logger=log)
+                run_root(["mount", nbd_device, mount_point], logger=log)
                 
             else:
                 # Encrypted disk (confidential or integrity)
@@ -347,7 +357,7 @@ def prepare_data(step_name, data_file=None):
                 log.info(f"LUKS key generated: {disk_key}")
                 
                 # Step 4: LUKS format
-                use_integrity = (disk_type == "integrity")
+                use_integrity = (disk_type == "integ")
                 log.info(f"[4/6] Formatting with LUKS2 (integrity={use_integrity})")
                 luks_cmd = [
                     "cryptsetup", "luksFormat", "--type", "luks2",
@@ -360,25 +370,25 @@ def prepare_data(step_name, data_file=None):
                     log.info("Integrity protection enabled (hmac-sha256)")
                 
                 luks_cmd.extend([nbd_device, disk_key])
-                execute_local_command(luks_cmd, logger=log)
+                run_root(luks_cmd, logger=log)
                 
                 # Open LUKS device
                 log.info("Opening LUKS device")
-                execute_local_command([
+                run_root([
                     "cryptsetup", "open", nbd_device, mapper_name, "--key-file", disk_key
                 ], logger=log)
                 
                 # Create filesystem
                 log.info("Creating ext4 filesystem")
-                execute_local_command(["mkfs.ext4", "-L", f"{disk_name}fs", f"/dev/mapper/{mapper_name}"], logger=log)
+                run_root(["mkfs.ext4", "-L", f"{disk_name}fs", f"/dev/mapper/{mapper_name}"], logger=log)
                 
                 # Mount
                 log.info("Mounting encrypted filesystem")
                 os.makedirs(mount_point, exist_ok=True)
-                execute_local_command(["mount", f"/dev/mapper/{mapper_name}", mount_point], logger=log)
+                run_root(["mount", f"/dev/mapper/{mapper_name}", mount_point], logger=log)
                 
                 # Get LUKS UUID
-                result = execute_local_command(["cryptsetup", "luksUUID", nbd_device], logger=log)
+                result = run_root(["cryptsetup", "luksUUID", nbd_device], logger=log)
                 luks_uuid = result.stdout.decode().strip()
                 log.info(f"LUKS UUID: {luks_uuid}")
             
@@ -390,17 +400,17 @@ def prepare_data(step_name, data_file=None):
                 
                 log.info(f"Copying: {file_path} -> {dest_path}")
                 if os.path.isdir(file_path):
-                    execute_local_command([
+                    run_root([
                         "cp", "-r", file_path, dest_path
                     ], logger=log)
                 else:
-                    execute_local_command([
+                    run_root([
                         "cp", file_path, dest_path
                     ], logger=log)
 
                 log.info(f"Setting ownership to {username}:{username}")
                 try:
-                    execute_local_command([
+                    run_root([
                         "chown", "-R", f"{username}:{username}", dest_path
                     ], logger=log, check=False)
                 except Exception as e:
@@ -412,12 +422,12 @@ def prepare_data(step_name, data_file=None):
             
             # Unmount before cleanup
             log.info("Unmounting filesystem...")
-            execute_local_command(["umount", mount_point], logger=log, check=False)
+            run_root(["umount", mount_point], logger=log, check=False)
             
             if disk_type != "plain":
                 # Close LUKS
                 log.info("Closing LUKS device...")
-                execute_local_command(["cryptsetup", "luksClose", mapper_name], logger=log, check=False)
+                run_root(["cryptsetup", "luksClose", mapper_name], logger=log, check=False)
         
         # Provision key to KBS for encrypted disks
         if disk_type != "plain":

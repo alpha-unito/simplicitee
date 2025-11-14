@@ -77,14 +77,6 @@ class SimpliciTEEConnector(BaseConnector):
     ) -> MutableMapping[str, AvailableLocation]:
         if self.location is None:
             vm_info = await inspect_vm(self.step_name)
-            # vm_info = {
-            #     "hostname": f"{self.step_name}-vm",
-            #     "nproc": self.vcpu,
-            #     "memory_mb": self.memory,
-            #     "disks": {
-            #         "/": 1024 * 1024 * 1024,  # Placeholder value; replace with actual disk size retrieval if needed
-            #     },
-            # }
             self.location = {
                 self.step_name: AvailableLocation(
                     name=self.step_name,

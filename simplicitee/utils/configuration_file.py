@@ -72,7 +72,7 @@ class DiskEntry(BaseModel):
     """Represents a single disk configuration."""
     name: str
     mount_point: str
-    type: Literal["plain", "confidential", "integrity"]
+    type: Literal["plain", "enc", "integ"]
     key: str  # Path to the key
     UUID: str
 

@@ -1,156 +1,11 @@
 # SimpliciTEE
-SimpliciTEE is an intermediary tool between the user and a cloud provider. Its aim is to hide to the user the complexity of the confidential computing techinque that are used to protect sensitive computation. It is designed to work with Workflow Management Systems (WMSs) in order to get the end-to-end confidentiality in complex scientific worklfow.
-
-In this repository is presented a Proof-Of-Concept of SimpliciTEE. This POC is able to works with confidential AMD SEV-SNP virtual machine. In the future, we plan to extend and generalized for other confidential architecture like Intel TDX VM and process-based Intel SGX.
-
-## Tested configuration
-Linux
+SimpliciTEE is an intermediary tool between the user and an external provider (i.e. the Cloud Service Provider). Its aim is to hide to the user the complexity of the confidential computing techinques that are used to protect sensitive computation. It is designed to work with the StreamFlow Workflow Management System (WMS) in order to get the end-to-end confidentiality for complex scientific worklfow.
 
 ## Cloud configuration requirements
+In order to run a confidential workload, it is necessary that the remote location (CSP) provides some trivial info to the user that will use SimpliciTEE. In detail:
+- The home folder for SimpliciTEE, that is where SimpliciTEE operates saving steps related files (e.g. the VM image, the additional disks etc...)
 
-In order to run a confidential application, it is necessary that the remote location (i.e., the Cloud Service Provider) provides the confidential setup. The CSP must install confidential hardware (e.g., AMD SEV-SNP CPUs).
-
-Furthermore for each enabled `USER`, the CSP has to provide a `/etc/stee/USER/available_configuration.toml` configuration file that specify the available option like that:
-```toml
-[hardware]
-type = ["amd-sev-snp"]
-
-[vm]
-cpu_family = "Genoa"
-vcpu_count = [16, 2, 4, 8, 32]
-guest_policy = 0x30000
-kernel_cmdline = "console=ttyS0 earlyprintk=serial root=/dev/sda boot=encrypted"
-
-[launch]
-hypervisor = "qemu-system-x86_64"
-memory = [16384, 4096, 8192, 32768]
-
-[launch.network]
-type = "bridge"
-```
-
-SimpliciTEE will help the user during the design phase to setup the VM options in an easy interactive way, or taking defualt values.
-
-## Local requirements
-
-SimpliciTEE will run locally in respect to the user. So the user machine needs a list of tool to prepare, build and manage the confidential VM:
-- python3
-- python3.10-venv
-- qemu-system-x86_64
-- genisoimage
-- rust to build attestation services (`curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`)
-- cryptsetup
-- rsync
-- nbd
-
-After the installation of the required tools, it is possible to build SimpliciTEE by starting from the current GitHub repository:
-```bash
-cd simplicitee/utils/attestation
-cargo build
-cd ../../../
-python3 -m venv ~/.virtualenvs/stee
-source ~/.virtualenvs/stee/bin/activate
-pip install -r requirements.txt
-pip install .
-pip install .[streamflow]
-```
-
-## How to use: build phase
-In this phase the user builds the necessary components to run a confidential workflow. That means:
-- Building and installing the componenets of trustee in order to perform the attestation;
-- Fetching the VM that is able to run in confidential mode (e.g. Ubuntu 25.04 for AMD SEV-SNP)
-
-### Building attestation/measuring components
-```bash
-cd att_components
-./att_components_setup.sh
-```
-
-### Fetching VM
-```bash
-cd runtime/no-cc # or snp
-./fetch_image.sh
-```
-
-## How to use: design phase
-In this phase the user prepares the VM to be executed in a confidential setting.
-
-The first command initializes the local folder (in `~/.stee`) for the step. The identification name is the timestamp of the execution of the following command. It is possible also to append a suffix name with `--suffix_step_name` option. This command creates a `conf.toml` file that will contain all the informations to execute the application in a remote environment. SSH is used to access the remote machine, and an arbitrary SSH config file is given with `--ssh_config_path`. The `--host_name` option specifies which is the host to connect in the SSH config file, and the `--home_folder` indicates which is the folder where operate in the remote machine.
-```bash
-stee init                             \
-  --ssh_config_path ~/.ssh/config     \
-  --host_name santis-2.maas           \
-  --home_folder /home/ubuntu/csp_home \
-  --hardware_type nocc | tdx | snp
-```
-
-Once the `conf.toml` is inizialized in the right folder, it is necessary to fetch the configuration availbale in the remote machine. For this aim, the remote CSP provides a `/etc/stee/USER/available_configuration.toml`. The user has two option, the former is to give just the `--step_name` option and select iteratively all the options. The latter is to use the `--default` flag that select automatically the first option given by the CSP.
-```bash
-stee fetch-available-configuration --step_name 20250521084621
-# or use
-stee fetch-available-configuration --step_name 20250521084621 --default
-```
-
-At this point the user can fetch a prebuilt base image, that is able to run as confidential, from a remote curated catalog. During this phase are fetched also a curated OVMF and iniramfs that will be used to make the attestation during the boot. All these files will be placed inside `~/.stee/STEP_ID/image` folder.
-```bash
-stee fetch-base-image --step_name 20250521084621
-```
-
-**Note:** the four commands above can be replaced with:
-```bash
-stee design-vm  --ssh_config_path ~/.ssh/config --host_name santis-2.maas --home_folder /home/ubuntu/csp_home
-```
-
-Now you have to configure the base image for the workload that you want to run. To do that you can launch `qemu` locally and prepare the image manually.
-```bash
-qemu-system-x86_64 -m 16384 -smp 16 -hda base_image.qcow2 -net nic -net user -nographic
-```
-
-Otherwise you can automatically configure the VM using `cloud-init`. You have to define `user-data` and `meta-data` inside `image/` of the step. Finally you have to run and wait the end of the execution of this command:
-```bash
-stee prepare-image --step_name 20250521084621 --ncpu 16 --memory 16384
-```
-
-At this point there is an image that can run inside a machine that support the selected hardware (for instance AMD SEV-SNP). To guarentee an end-to-end protection, it is also necessary protect data at-rest. We provide a simple command that encrypt with LUKS full-disk encryption by using a user chosen password. This will create `encrypted.qcow2` inside the `image` folder of the step.
-```bash
-stee encrypt-vm --step_name 20250521084621 --luks_password 1234
-```
-
-Finally you can move th VM to the remote location with:
-```bash
-stee move-vm --step_name 20250521084621
-# or move the non-confidential image (base_image.qcow2)
-stee move-vm --step_name 20250521084621 --non_confidential
-```
-
-## How to use: runtime phase
-
-To start, attest and unlock the VM on the remote machine
-
-```bash
-stee start --luks-password 1234 20250521084621
-```
-
-or deploy the non-confidential VM
-
-```bash
-stee test start 20250521084621
-```
-
-To shutdown the VM
-
-```bash
-stee stop 20250521084621
-```
-
-To execute an arbitrary command in the VM
-
-```bash
-stee exec 20250521084621 -- "ls -la"
-```
-
-## General secondary advices
-
+### Advices in configuring the remote machine
 If you already use cloud-init use `sudo cloud-init clean` and reboot the VM.
 
 To not run QEMU as root in the cloud provider machine:
@@ -163,3 +18,236 @@ sudo usermod -aG sev $USER
 sudo chown root:root qemu-bridge-helper
 sudo chmod u+s qemu-bridge-helper
 ```
+
+## Local requirements
+
+SimpliciTEE will run locally in respect to the user. So the user machine needs a list of tool to prepare, build and manage the confidential VM:
+- python3
+- python3.10-venv
+- qemu-system-x86_64
+- genisoimage
+- cryptsetup
+- rsync
+- nbd
+
+After the installation of the required tools, it is possible to build SimpliciTEE by starting from the current GitHub repository:
+```bash
+python3 -m venv ~/.virtualenvs/stee
+source ~/.virtualenvs/stee/bin/activate
+pip install -r requirements.txt
+pip install .
+pip install .[streamflow]
+```
+
+## Build phase
+In this phase the user builds the necessary components to run a confidential workflow. That means:
+- Building and installing the componenets of trustee in order to perform the attestation;
+- Fetching the VM that is able to run in confidential mode (e.g. Ubuntu 25.04 for AMD SEV-SNP)
+
+### Building attestation/measuring components
+```bash
+cd att_components
+./att_components_setup.sh
+```
+
+### Fetching VM
+```bash
+./fetch_image.sh
+```
+
+## Design phase
+In this phase the user prepares the VM to be executed in a confidential setting.
+
+### `init` command
+The first command initializes the local folder (in `~/.simplicitee`) for the step. This command creates a `conf.toml` file that will contain all the informations to execute the application in a remote environment. `SSH` is used to access the remote machine, and an arbitrary `SSH` config file is given with `--ssh_config_path`. The `--host_name` option specifies which is the host to connect in the `SSH` config file, and the `--home_folder` indicates which is the folder where operate in the remote machine.
+```bash
+stee init \
+--step_name test_SNP \
+--ssh_config_path ~/.ssh/config \
+--host_name santis-2.maas \
+--home_folder /home/ubuntu/csp_home \
+--hardware_type snp
+```
+Parameters:
+- `step_name` is the unique name for VM that you are building.
+- `ssh_config_path` is the path to the config file for SSH. It must contain a resolution for `host_name`. Proxy jumps are handled transparantly by SimpliciTEE.
+- `host_name` is the name inside the config
+- `home_folder` is the folder in which SimpliciTEE will operate inside the remote machine.
+- `hardware_type` is the type of hardware features that the step will use. Currently supported:
+  - `nocc` for no confidential computing. Data in use are not protected
+  - `snp` for SEV-SNP VM
+  - `tdx` for Trust Domain VM
+- Some extra arguments can be provided for the step. For instance `--cpu_family EPYC-v4` for `snp` hardware type.
+
+### `prepare-image` command
+During the `init` command is built also a default `user-data`/`meta-data` pair. These files are located inside `~/.simplicitee/steps/STEP_NAME/` and the `user-data` contains some placeholder that will be filled during the execution of `prepare-image`.
+
+The `prepare-image` command will launch locally the VM with `qemu-system-x86_64` for cloud-init the VM. The user is free to update this files as prefers:
+```bash
+stee prepare-image --step_name test_SNP \
+--ncpu 4 \
+--memory 4096 \
+--hostname test_SNP \
+--username ubuntu \
+--ssh_key ~/.ssh/id_ed25519.pub \
+--ssh_key ~/.ssh/id_rsa.pub \
+--password 1234
+```
+Parameters:
+- `ncpu` is the number of vcpu allocated to the local launched VM for doing the `cloud-init`.
+- `memory` is the number of MB allocated to the local launched VM for doing the `cloud-init`.
+- `hostname` is the the name for the VM
+- `username` is the default user where SimpliciTEE operates
+- `ssh-key` is the local key used for the future connection upon the VM will be in the remote host (you can specify more than one)
+- If `password` is set then the user can log also with it (it must be used just in testing configurations).
+
+### `encrypt-image` command
+At this point there is an image that can run inside a machine that support the selected hardware (for instance AMD SEV-SNP). To guarentee an end-to-end protection, it is also necessary protect data at-rest. For do this you can encrypt the full disk of the VM with LUKS ana a randomly generated password:
+```bash
+stee encrypt-image --step_name test_SNP \
+--integrity
+```
+Parameters:
+- `integrity` is a flag that enable also the integrity protection (`--integrity hmac-sha256` LUKS). Be careful if you want to use the integrity because it will take all the space of the virtual size of the disk. If you have an image with virtual disk size of 200G, it will take 200G during the creation of the integrity protected image.
+
+### `prepare-data` command
+It is possible also to create an arbitrary number of disk for data. These disks will be handled transparently by SimpliciTEE. The user must provide a TOML file like this:
+```toml
+[[disks]]
+name = "disk1"
+remote_mount = "/mnt/disk1"
+files = [
+  "local_path_to_file",
+  "local_path_to_directory",
+  ...
+]
+type = "plain"
+overhead = 0.1
+
+[[disks]]
+name = "disk2"
+remote_mount = "/mnt/disk2"
+files = [
+  "local_path_to_file",
+  "local_path_to_directory",
+  ...
+]
+type = "enc"
+username = "ubuntu"
+overhead = 0
+```
+Options for each additional disk:
+- `name` unique name for the disk in the current step
+- `remote_mount` where the data will be available once the VM starts
+- `files` is an array of local path for files and directories
+- `type` is the kind of protection:
+  - `plain` no encryption
+  - `enc` LUKS encryption
+  - `integ` LUKS encryption with integritiy protection
+- `username` is the owner of the file/directory inside the VM
+- `overhead` is the percentage of additional space to reserve in the disk
+
+Once you prepare the file you can just give the command:
+```bash
+stee prepare-data --step_name test_SNP \
+--data_file path_to_config_data.toml 
+```
+
+All the keys for the encryption and/or integrity protection will be generated at the moment and managed securely by SimpliciTEE.
+
+### `move` command
+When you are ready to move your VM to the remote provider you can give the following command:
+```bash
+stee move --step_name test_SNP \
+--copy_tool rsync \
+--plain_image \
+--enc_image \
+--integ_image \
+--disks
+```
+Parameters:
+- `copy_tool` can be `scp` or `rsync`. `rsync` must be supported by remote party.
+- `plain_image` flag for move the plain image in the remote location.
+- `enc_image` flag for move the encrypted image in the remote location.
+- `integ_image` flag for move the integrity protected image in the remote location.
+- `disks` flag for move generated additional disks in the remote location.
+
+### `clean` command
+For delete a step in irreversible manner you can give the following command:
+```bash
+stee clean --step_name test_SNP \
+--local
+--remote
+```
+Parameters:
+- `local` flag to remove locally the step. If you remove only locally, you will not able to remove remotely (the configuration file is deleted)
+- `remote` flage to remove remotely the step.
+
+## Runtime phase
+These commands manage and interact with the remote VM. For highlighting this, all the runtime commands take the `step_name` as argument (this means that is not necessary to use `--step_name` paramenter). 
+
+### `start` command
+Once your VM is in the remote side, you can start it with:
+```bash
+stee start test_SNP \
+--vcpu 8 \
+--memory 8192 \
+--ip_address 192.168.122.100 \
+--mac_address 52:54:00:12:34:56 \
+--fde enc
+```
+Parameters:
+- `vcpu` Number of vCPUs to allocate for the VM.
+- `memory` Amount of memory to allocate for the VM in MB.
+- `ip_address` Static IP address to assign to the VM.
+- `mac_address` MAC address to assign to the VM.
+- `fde` takes as value: `plain` for unencrypted, `enc` for encrypted and `integ` for integrity-protected encrypted image
+
+For testing purpose, it is possible to add extra options with `--extra key=value`.
+Extra options supported:
+- `--extra nocc=y` to disable the hardware protection also in VMs that can enable it.
+
+### `stop` command
+To shutdown the VM use:
+```bash
+stee stop test_SNP \
+--force
+```
+Parameters:
+- `force` flag to find remotely the PID of the VM and directly kill it. Without that flag activa, it is send a gracefully signal of shutdown to the VM.
+
+### `exec` command
+To execute an arbitrary command in the VM use:
+```bash
+stee exec test_SNP \ 
+--test \
+--quiet \
+--stdin \
+-- "ls -la"
+```
+Parameters:
+- `test`
+- `quiet`
+- `stdin`
+
+### `attach` command
+If you want to attach with an iterative shell to the remote VM, use:
+```bash
+stee attach test_SNP
+```
+
+### `inspect` command
+For take runtime information on the remote VM, use:
+```bash
+stee inspect test_SNP --quiet
+```
+
+### `status` command
+If you want to know the status of the VM, run:
+```bash
+stee status test_SNP \
+--check_remote
+```
+Parameters:
+- `check_remote` is a flag to check also the status of the remote VM. If it is not given then it is just checked the local configuration file.
+- If you omit the argument of the step name (e.g. `test_SNP`) the check is done for all the steps.

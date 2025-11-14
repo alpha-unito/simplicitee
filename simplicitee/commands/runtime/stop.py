@@ -19,6 +19,7 @@ async def teardown_vm(step_name, force=False):
     cfg = mgr.load()
     ssh_config_path = cfg.remote_config.ssh_config_path
     remote_host = cfg.remote_config.ssh_hostname
+    hardware_type = cfg.remote_config.hardware_type
     fde = cfg.runtime.fde
 
     log.info("Tearing down VM")
@@ -31,7 +32,16 @@ async def teardown_vm(step_name, force=False):
         stdout, stderr = await process.communicate()
         returncode = decode_ssh_returncode(ssh_qemu_command, process.returncode)
         out = decode_output(stdout, stderr, returncode, logger=log, success_msg="VM process found", failure_default_msg="Failed to find VM process")
-        if out[1]: return
+        if out[1]:
+            log.info("Updating configuration file to clean the runtime status")
+            cfg = mgr.update("runtime.vcpu", 0)
+            cfg = mgr.update("runtime.memory", 0)
+            cfg = mgr.update("runtime.ip_address", "")
+            cfg = mgr.update("runtime.mac_address", "")
+            cfg = mgr.update("runtime.fde", "")
+            if hardware_type == "tdx":
+                cfg = mgr.update("tdx.cid", 0)
+            return
 
         pid = out[0].strip()
         log.info(f"Killing VM process (pid): {pid}")
@@ -62,8 +72,6 @@ async def teardown_vm(step_name, force=False):
 
     # update the configuration file to set the runtime status to stopped
     log.info("Updating configuration file to clean the runtime status")
-    hardware_type = cfg.remote_config.hardware_type
-    cfg = mgr.load()
     cfg = mgr.update("runtime.vcpu", 0)
     cfg = mgr.update("runtime.memory", 0)
     cfg = mgr.update("runtime.ip_address", "")

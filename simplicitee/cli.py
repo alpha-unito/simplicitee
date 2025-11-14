@@ -48,7 +48,7 @@ def init(ssh_config_path, host_name, home_folder, hardware_type, hypervisor, ste
 @stee.command()
 @click.option('--step_name', required=True, help="Step name.")
 @click.option('--ncpu', required=True, type=int, help="Number of CPUs to allocate for the VM.")
-@click.option('--memory', required=True, type=int, help="Amount of memory to allocate for the VM in bytes.")
+@click.option('--memory', required=True, type=int, help="Amount of memory to allocate for the VM in MB.")
 @click.option('--hostname', required=True, help="Hostname to set in the VM.")
 @click.option('--username', required=True, help="Username to set in the VM.")
 @click.option('--ssh_key', required=True, multiple=True, type=click.Path(exists=True), help="Public SSH key path(s) to access the VM. Can be provided multiple times.")
@@ -81,8 +81,8 @@ def encrypt_image(step_name, integrity=False):
 @stee.command()
 @click.option('--step_name', required=True, help="Step name.")
 @click.option('--local', default=False, is_flag=True, help="Whether to clean the local step folder.")
-@click.option('--remote', default=True, is_flag=True, help="Whether to clean the remote step folder.")
-def clean(step_name, local=False, remote=True):
+@click.option('--remote', default=False, is_flag=True, help="Whether to clean the remote step folder.")
+def clean(step_name, local=False, remote=False):
     """
     Clean up a VM image.
     """
@@ -104,7 +104,7 @@ def move(step_name, copy_tool="scp", plain_image=False, enc_image=False, integ_i
 @stee.command(name='start')
 @click.argument('step_name', required=True)
 @click.option('--vcpu', required=True, type=int, help="Number of vCPUs to allocate for the VM.")
-@click.option('--memory', required=True, type=int, help="Amount of memory to allocate for the VM in bytes.")
+@click.option('--memory', required=True, type=int, help="Amount of memory to allocate for the VM in MB.")
 @click.option('--ip_address', required=True, help="Static IP address to assign to the VM.")
 @click.option('--mac_address', required=True, help="MAC address to assign to the VM.")
 @click.option('--fde', required=True, type=click.Choice(['plain', 'enc', 'integ'], case_sensitive=False), help="Whether the image is encrypted. Set to 'plain' for unencrypted; 'enc' for encrypted, 'integ' for integrity-protected encrypted image")
@@ -149,11 +149,12 @@ def attach_vm(step_name):
 
 @stee.command(name="inspect")
 @click.argument('step_name', required=True)
-def inspect_vm(step_name):
+@click.option('--quiet', default=True, is_flag=True, help="Run in quiet mode.")
+def inspect_vm(step_name, quiet=True):
     """
     Inspect the VM and return its configuration.
     """
-    vm_info = asyncio.run(inspect_vm_command(step_name))
+    vm_info = asyncio.run(inspect_vm_command(step_name, quiet=quiet))
     return vm_info
 
 @stee.command(name="status")
