@@ -65,6 +65,7 @@ stee init \
 --step_name test_SNP \
 --ssh_config_path ~/.ssh/config \
 --host_name santis-2.maas \
+--hypervisor /usr/local/bin/qemu-system-x86_64 \
 --home_folder /home/ubuntu/csp_home \
 --hardware_type snp
 ```
@@ -72,7 +73,8 @@ Parameters:
 - `step_name` is the unique name for VM that you are building.
 - `ssh_config_path` is the path to the config file for SSH. It must contain a resolution for `host_name`. Proxy jumps are handled transparantly by SimpliciTEE.
 - `host_name` is the name inside the config
-- `home_folder` is the folder in which SimpliciTEE will operate inside the remote machine.
+- `home_folder` is the folder in which SimpliciTEE will operate inside the remote machine
+- `hypervisor` is the path to the remote hypervisor
 - `hardware_type` is the type of hardware features that the step will use. Currently supported:
   - `nocc` for no confidential computing. Data in use are not protected
   - `snp` for SEV-SNP VM
@@ -235,6 +237,21 @@ If you want to attach with an iterative shell to the remote VM, use:
 ```bash
 stee attach test_SNP
 ```
+
+### `copy` command
+It is possible to copy from and on the VM with the following command:
+```bash
+stee copy test_SNP \
+--local_file /path_local
+--remote_file /path_remote
+--tool rsync
+--fetch
+```
+Parameters:
+- `local_file` is the file that you want to copy (or where to fetch if `fetch` is enabled)
+- `remote_file` is the file where to copy (or the file to copy if `fetch` is enabled)
+- `tool` can be `scp` or `rsync`. `rsync` must be supported by the VM.
+- `fetch` is a flag that indicates to fetch data locally.
 
 ### `inspect` command
 For take runtime information on the remote VM, use:

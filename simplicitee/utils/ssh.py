@@ -54,7 +54,7 @@ def create_ssh_command(ssh_config_path, ssh_config_host, command, vm_user_ip=(No
     ssh_command = ssh_base + list(command)
     return ssh_command
 
-def create_copy_remote_command(ssh_config_path, ssh_config_host, local_path, remote_path, copy_tool="scp", vm_user_ip=(None, None), test=False):
+def create_copy_remote_command(ssh_config_path, ssh_config_host, local_path, remote_path, copy_tool="scp", vm_user_ip=(None, None), test=False, fetch=False):
     """
     Build a local copy command that transfers `local_path` to `remote_path` on the target
     machine using either `scp` or `rsync` and re-uses the SSH config and jump behavior
@@ -114,7 +114,11 @@ def create_copy_remote_command(ssh_config_path, ssh_config_host, local_path, rem
             ssh_parts.extend(["-J", ssh_config_host])
         # Join ssh parts into a single string for rsync -e
         cmd.extend(["-e", " ".join(ssh_parts)])
-        cmd.extend([local_path, target])
+        if fetch:
+            # swap local and target for fetch
+            cmd.extend([target, local_path])
+        else:
+            cmd.extend([local_path, target])
         return cmd
 
     elif tool == "scp":
@@ -137,7 +141,11 @@ def create_copy_remote_command(ssh_config_path, ssh_config_host, local_path, rem
             # If we can't stat the path, don't fail here; user may be copying from stdin or similar.
             pass
 
-        cmd.extend([local_path, target])
+        if fetch:
+            # swap local and target for fetch
+            cmd.extend([target, local_path])
+        else:
+            cmd.extend([local_path, target])
         return cmd
 
     else:

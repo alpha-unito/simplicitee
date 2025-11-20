@@ -379,8 +379,8 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
                 log.error(f"Error found in unlock_disks log inside VM {step_name}\n: {output}")
                 return
             else:
-                log.info(f"Disk unlock not yet complete inside VM {step_name}, retrying in 5 seconds")
-                await asyncio.sleep(5)
+                log.info(f"Disk unlock not yet complete inside VM {step_name}, retrying in 1 seconds")
+                await asyncio.sleep(1)
     if not disk_unlock_complete:
         log.error(f"After {numbers_of_reads} reads the VM did not unlock disks. Output of the log of the disks:\n{output}")
         return

@@ -6,11 +6,13 @@ from simplicitee.commands.design.prepare_image import prepare_image as prepare_i
 from simplicitee.commands.design.encrypt_image import encrypt_image as encrypt_image_command
 from simplicitee.commands.design.prepare_data import prepare_data as prepare_data_command
 from simplicitee.commands.design.move import move as move_command
+from simplicitee.commands.design.replicate import replicate as replicate_command
 from simplicitee.commands.design.clean import clean as clean_command
 from simplicitee.commands.runtime.start import deploy_vm as deploy_vm_command
 from simplicitee.commands.runtime.stop import teardown_vm as teardown_vm_command
 from simplicitee.commands.runtime.exec import execute_on_vm as execute_on_vm_command
 from simplicitee.commands.runtime.attach import attach as attach_command
+from simplicitee.commands.runtime.copy import copy as copy_command
 from simplicitee.commands.runtime.inspect import inspect_vm as inspect_vm_command
 from simplicitee.commands.runtime.status import status as status_command
 
@@ -101,6 +103,17 @@ def move(step_name, copy_tool="scp", plain_image=False, enc_image=False, integ_i
     """
     asyncio.run(move_command(step_name, copy_tool=copy_tool, plain_image=plain_image, enc_image=enc_image, integ_image=integ_image, disks=disks))
 
+@stee.command()
+@click.option('--step_name', required=True, help="Step name.")
+@click.option('--nreplicas', required=True, type=int, help="Number of replicas to create.")
+@click.option('--local', default=False, is_flag=True, help="Whether to replicate the step locally.")
+@click.option('--remote', default=False, is_flag=True, help="Whether to replicate the step on the remote host.")
+def replicate(step_name, nreplicas, local=False, remote=False):
+    """
+    Replicate the VM image on the remote machine.
+    """
+    asyncio.run(replicate_command(step_name, nreplicas=nreplicas, local=local, remote=remote))
+
 @stee.command(name='start')
 @click.argument('step_name', required=True)
 @click.option('--vcpu', required=True, type=int, help="Number of vCPUs to allocate for the VM.")
@@ -146,6 +159,25 @@ def attach_vm(step_name):
     Attach the local terminal to the VM for `step_name` via SSH (interactive session).
     """
     sys.exit(asyncio.run(attach_command(step_name)))
+
+@stee.command(name="copy")
+@click.argument('step_name', required=True)
+@click.option('--local_file', required=True)
+@click.option('--remote_file', required=True)
+@click.option('--tool', default="scp", help="Tool to use for copying files. Can be 'scp' or 'rsync'. Default is 'scp'.")
+@click.option('--fetch', default=False, is_flag=True, help="Whether to fetch the file from remote to local.")
+def copy(step_name, local_file, remote_file, tool="scp", fetch=False):
+    """
+    Copy a file or folder from local to remote step VM using `scp` or `rsync`.
+
+    - `step_name`: name of the step (used to load step config)
+    - `local_file`: local path (file or directory)
+    - `remote_file`: destination path on remote VM
+    - `tool`: either 'scp' (default) or 'rsync'
+
+    Returns a tuple `(stdout, returncode)` on success, raises on fatal errors.
+    """
+    result = asyncio.run(copy_command(step_name, local_file, remote_file, tool=tool, fetch=fetch))
 
 @stee.command(name="inspect")
 @click.argument('step_name', required=True)
