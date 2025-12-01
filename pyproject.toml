@@ -24,14 +24,15 @@ Repository = "https://github.com/alpha-unito/simplicitee"
 packages = [
     "simplicitee",
     "simplicitee.commands",
-    "simplicitee.commands.benchmark",
+    "simplicitee.commands.design",
+    "simplicitee.commands.runtime",
     "simplicitee.utils",
     "streamflow.plugins.unito.simplicitee"
 ]
 zip-safe = true
 
 [tool.setuptools.package-data]
-"simplicitee.utils" = ["attestation/**/*", "conf_examples/**/*"]
+"simplicitee.utils" = ["cloud_init_template/*"] 
 "streamflow.plugins.unito.simplicitee" = ["schemas/*.json"]
 
 [tool.setuptools.dynamic]

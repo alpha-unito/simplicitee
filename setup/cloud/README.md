@@ -18,6 +18,5 @@
 - OVMF, QEMU --> PPA setup_host of canonical
 
 ## Guest
-- configuration from canonical 3.3
 - kernel (tested on 6.14.0-33-generic) 
 - OS (tested on Ubuntu 25.04)

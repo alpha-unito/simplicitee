@@ -23,6 +23,9 @@ from simplicitee.commands.runtime.start import deploy_vm
 from simplicitee.commands.runtime.stop import teardown_vm
 from simplicitee.commands.runtime.exec import create_process, execute_on_vm
 
+MAX_ATTEMPTS = 1000
+ATTEMPT_DELAY_SECONDS = 4
+
 class SimpliciTEEConnector(BaseConnector):
     def __init__(
         self,
@@ -147,26 +150,34 @@ class SimpliciTEEConnector(BaseConnector):
                 )
             )
         command = utils.encode_command(command, 'sh')
-        if capture_output:
-            if isinstance(command, list):
-                command = " ".join(shlex.quote(arg) for arg in command)
-            decoded, return_code = await execute_on_vm(
-                step_name=self.step_name,
-                command=["sh", "-c", f"'{command}'"],
-                test=True,
-                quiet=False,
-                stdin=False,
-                decode_errs=False)
-            return cast(io.StringIO, decoded), return_code
-        else:
-            await execute_on_vm(
-                step_name=self.step_name,
-                command=["sh", "-c", f"'{command}'"],
-                test=True,
-                quiet=False,
-                stdin=False,
-                decode_errs=False)
-            return None
+
+        attempt = 0
+        delay = ATTEMPT_DELAY_SECONDS
+        while attempt < MAX_ATTEMPTS:
+            attempt += 1
+            try:
+                if isinstance(command, list):
+                    command = " ".join(shlex.quote(arg) for arg in command)
+                decoded, return_code = await execute_on_vm(
+                    step_name=self.step_name,
+                    command=["sh", "-c", f"'{command}'"],
+                    test=True,
+                    quiet=False,
+                    stdin=False,
+                    decode_errs=False)
+                if return_code > 1:
+                    logger.warning(f"Waiting {delay} seconds for retry {command} in VM {self.step_name} with error code {return_code}")
+                    await asyncio.sleep(delay)
+                    delay = delay + delay/2
+                else:
+                    if capture_output:
+                        return cast(io.StringIO, decoded), return_code
+                    else:
+                        return None
+            except Exception as e:
+                logger.error(f"Exception during command execution {command} in VM {self.step_name} (attempt {attempt}/{MAX_ATTEMPTS}): {e}")
+                await asyncio.sleep(delay)
+
 
     async def undeploy(self, external: bool) -> None:
         if not external:
