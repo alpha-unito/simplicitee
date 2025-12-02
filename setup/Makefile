@@ -2,10 +2,7 @@
 
 # Variables
 IMAGE_URL?=https://cloud-images.ubuntu.com/plucky/current/plucky-server-cloudimg-amd64.img
-IMAGE_GB_SIZE?=30
-# nocc | sev | es | snp | tdx
-# TARGET_TEE?=
-# HOST_IP?=
+IMAGE_GB_SIZE?=70
 
 # Global
 init: .init.stamp

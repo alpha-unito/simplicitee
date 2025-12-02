@@ -1,38 +1,19 @@
-"""
-Configuration manager utilities.
+"""Utilities for reading, validating, and managing Simplicitee TOML configs.
 
-This module provides `ConfigManager` and the Pydantic `Config` model used by
-Simplicitee to manage TOML configuration files for steps. Features:
+This module defines Pydantic models that describe the expected configuration
+schema (top-level sections: ``remote_config``, ``attestation``, ``runtime``,
+``vm``, ``disks`` and hardware-specific subsections). It also provides
+``ConfigManager``, a small helper class that can create, load, validate,
+update, and persist configuration files.
 
-- Strong validation via Pydantic models for the top-level config and
-  hardware-specific sections.
-- Enforces exactly one hardware-specific section that matches `hardware_type`.
-- Convenient create/load/update/save helpers and dotted-path updates.
+Key behaviors:
+- Enforces that exactly one hardware-specific section is present and that it
+    matches ``remote_config.hardware_type``.
+- Supports dotted-path updates (for example, ``'runtime.vcpu'``).
+- Serializes/deserializes via Pydantic + ``tomlkit`` to preserve TOML
+    structure while validating types.
 
-Quick usage:
-
-    from pathlib import Path
-    from simplicitee.utils.configuration_file import (
-        ConfigManager, RemoteConfig, Attestation, Runtime, VM
-    )
-
-    cm = ConfigManager(Path('/path/to/config.toml'))
-    # create a new config (writes file)
-    cfg = cm.create(
-        remote_config=RemoteConfig(ssh_config_path='~/.ssh/config', ssh_hostname='host', remote_home='/home/ubuntu', remote_hypervisor='/usr/bin/qemu-system-x86_64', hardware_type='nocc'),
-        attestation=Attestation(kbs_url='https://kbs', kbs_client='client', kbs_admin_key='key'),
-        runtime=Runtime(vcpu=2, memory=2048, ip_address='10.0.2.5', mac_address='52:54:00:aa:bb:cc'),
-        vm=VM(username='ubuntu'),
-        hardware_opts={}
-    )
-
-    # load an existing config
-    cfg = cm.load()
-    # update a dotted path
-    cm.update('runtime.vcpu', 4)
-    cm.update('remote_config.ssh_hostname', 'newhost')
-
-See the method docstrings below for more details.
+See the classes and method docstrings below for examples and usage details.
 """
 
 from __future__ import annotations

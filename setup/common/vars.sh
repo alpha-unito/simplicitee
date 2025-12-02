@@ -1,28 +1,3 @@
-# /home/USER/.simplicitee
-# ├── attestation
-# │   ├── aa.toml
-# │   ├── cdh.toml
-# │   ├── kbs_config.toml
-# │   └── unlock_disks.sh
-# │   ├── trustee
-#           updated:
-#           - kbs/config/private.key 
-#           - kbs/config/public.key 
-#           - kbs/config/docker-compose/kbs-config.toml
-#           - target/release/kbs-client
-# ├── images
-# │   ├── image.qcow2
-# │   ├── nocc
-# │   │   └── image.qcow2
-# │   ├── snp
-# │   │   └── image.qcow2
-# │   │   └── OVMF.fd
-# │   │   └── sev-snp-measure
-# │   ├── sev
-# │   ├── es
-# │   └── tdx
-# └── steps
-
 # Root
 export SIMPLICITEE_HOME_DIR=$(printenv HOME)/.simplicitee
 

@@ -103,24 +103,8 @@ def prepare_data(step_name, data_file):
     Returns:
         int: 0 on success, 1 on failure
     """
-    # Check root privileges
-    # if os.geteuid() != 0:
-    #     log.error("This function must be run as root (sudo).")
-    #     return 1
     
-    # Detect the actual user's home directory when running with sudo
-    # sudo_user = os.environ.get('SUDO_USER')
-    # if sudo_user:
-    #     import pwd
-    #     user_home = pwd.getpwnam(sudo_user).pw_dir
-    #     simplicitee_folder = os.path.join(user_home, SIMPLICITEE_FOLDER_NAME)
-    #     steps_folder = os.path.join(simplicitee_folder, SIMPLICITEE_STEPS_FOLDER_NAME)
-    #     log.info(f"Running with sudo - using {sudo_user}'s home directory: {user_home}")
-    # else:
-        # simplicitee_folder = SIMPLICITEE_FOLDER
-        # steps_folder = SIMPLICITEE_STEPS_FOLDER
-    
-    # check if the step folder and configuration file exist
+    # Check if the step folder and configuration file exist
     step_folder_path = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name)
     if not os.path.exists(step_folder_path):
         log.error(f"Step folder does not exist: {step_folder_path}")

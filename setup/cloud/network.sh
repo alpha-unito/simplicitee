@@ -18,10 +18,7 @@ if command -v systemctl >/dev/null 2>&1; then
   sudo systemctl start libvirtd || true
 fi
 
-# Make a temp copy and sanitize:
-#  - remove XML comments (so we can accept inline comments like your '# …' in the example)
-#  - remove any <uuid>…</uuid> (libvirt will assign one)
-#  - normalize whitespace a bit
+# Make a temp copy of the network XML
 TMP_XML="$(mktemp -t libvirt-net-XXXXXX.xml)"
 trap 'rm -f "$TMP_XML"' EXIT
 

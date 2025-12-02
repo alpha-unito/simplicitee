@@ -1,59 +1,74 @@
 # SimpliciTEE
-SimpliciTEE is an intermediary tool between the user and an external provider (i.e. the Cloud Service Provider). Its aim is to hide to the user the complexity of the confidential computing techinques that are used to protect sensitive computation. It is designed to work with the StreamFlow Workflow Management System (WMS) in order to get the end-to-end confidentiality for complex scientific worklfow.
+SimpliciTEE is an intermediary tool between the user and an external provider (i.e. the Cloud Service Provider). Its aim is to hide to the user the complexity of the confidential computing techinques that are used to protect sensitive computation. It is designed to work with the StreamFlow Workflow Management System (WMS) in order to get the end-to-end protection for complex scientific worklfow.
+
+The SimpliciTEE lifecycle is split in three phases:
+1. [Setup](#setup-phase). Required once to install attestation componenets and setup static VM images.
+1. [Design](#design-phase). Required for each application/step that it is necessary to deploy remotely.
+1. [Runtime](#runtime-phase). It serves to manage running CVMs in untrusted infrastructures.
 
 ## Cloud configuration requirements
-In order to run a confidential workload, it is necessary that the remote location (CSP) provides some trivial info to the user that will use SimpliciTEE. In detail:
-- The home folder for SimpliciTEE, that is where SimpliciTEE operates saving steps related files (e.g. the VM image, the additional disks etc...)
-
-### Advices in configuring the remote machine
-If you already use cloud-init use `sudo cloud-init clean` and reboot the VM.
-
-To not run QEMU as root in the cloud provider machine:
-```bash
-sudo usermod -aG kvm $USER
-sudo groupadd sev
-sudo chown root:sev /dev/sev
-sudo chmod 660 /dev/sev
-sudo usermod -aG sev $USER
-sudo chown root:root qemu-bridge-helper
-sudo chmod u+s qemu-bridge-helper
-```
+In order to run a confidential workload, it is necessary that the remote location (CSP) provides some trivial info to the user that will use SimpliciTEE. This info are detailed [here](/setup/cloud/README.md).
 
 ## Local requirements
-
-SimpliciTEE will run locally in respect to the user. So the user machine needs a list of tool to prepare, build and manage the confidential VM:
+SimpliciTEE will run locally in respect to the user. So the user machine needs a list of tool to prepare, build and manage the confidential VMs:
 - python3
-- python3.10-venv
+- docker
+- docker compose
 - qemu-system-x86_64
 - genisoimage
 - cryptsetup
 - rsync
 - nbd
+- openssl
+- cargo
 
+
+## Install
 After the installation of the required tools, it is possible to build SimpliciTEE by starting from the current GitHub repository:
 ```bash
-python3 -m venv ~/.virtualenvs/stee
-source ~/.virtualenvs/stee/bin/activate
+python3 -m venv ~/.virtualenvs/simplicitee
+source ~/.virtualenvs/simplicitee/bin/activate
 pip install -r requirements.txt
 pip install .
 pip install .[streamflow]
 ```
 
-## Build phase
+## Setup phase
 In this phase the user builds the necessary components to run a confidential workflow. That means:
-- Building and installing the componenets of trustee in order to perform the attestation;
-- Fetching the VM that is able to run in confidential mode (e.g. Ubuntu 25.04 for AMD SEV-SNP)
+- Building and installing the attestation components.
+- Fetching a base Ubuntu VM. 
+- Enable the VM to run in confidential mode using TEEs.
 
-### Building attestation/measuring components
-```bash
-cd att_components
-./att_components_setup.sh
+From top level directory, you need move in the setup directory and create the SimpliciTEE configuration folder structure:
+ ```bash
+cd setup
+make init
 ```
 
-### Fetching VM
+For the setup of the attesation infrastructure:
 ```bash
-./fetch_image.sh
+make att_build
 ```
+
+For fetching the Ubuntu image
+```bash
+make image_fetch 
+```
+
+Then you can grow the image to a specific `SIZE_GB` with:
+```bash
+make image_grow
+```
+
+Finally you can bake locally an image that support a TEE, the measurement tool and the virtual firmware needed to run the CVM:
+```bash
+TARGET_TEE=CHOICE make image_bake
+TARGET_TEE=CHOICE make image_build_boot
+```
+Where target TEE can be:
+- `nocc` for no confidential computing (standard image just for testing purpose).
+- `snp` for SEV-SNP CVMs.
+- `TDX` for TDX CVMs.
 
 ## Design phase
 In this phase the user prepares the VM to be executed in a confidential setting.
@@ -102,6 +117,8 @@ Parameters:
 - `username` is the default user where SimpliciTEE operates
 - `ssh-key` is the local key used for the future connection upon the VM will be in the remote host (you can specify more than one)
 - If `password` is set then the user can log also with it (it must be used just in testing configurations).
+
+*Note*:If you already use cloud-init use `sudo cloud-init clean` and reboot the VM.
 
 ### `encrypt-image` command
 At this point there is an image that can run inside a machine that support the selected hardware (for instance AMD SEV-SNP). To guarentee an end-to-end protection, it is also necessary protect data at-rest. For do this you can encrypt the full disk of the VM with LUKS ana a randomly generated password:

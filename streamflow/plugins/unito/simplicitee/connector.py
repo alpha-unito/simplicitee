@@ -23,9 +23,6 @@ from simplicitee.commands.runtime.start import deploy_vm
 from simplicitee.commands.runtime.stop import teardown_vm
 from simplicitee.commands.runtime.exec import create_process, execute_on_vm
 
-MAX_ATTEMPTS = 1000
-ATTEMPT_DELAY_SECONDS = 4
-
 class SimpliciTEEConnector(BaseConnector):
     def __init__(
         self,
@@ -152,8 +149,9 @@ class SimpliciTEEConnector(BaseConnector):
         command = utils.encode_command(command, 'sh')
 
         attempt = 0
-        delay = ATTEMPT_DELAY_SECONDS
-        while attempt < MAX_ATTEMPTS:
+        max_attempts = 1000
+        delay = 4
+        while attempt < max_attempts:
             attempt += 1
             try:
                 if isinstance(command, list):
@@ -175,7 +173,7 @@ class SimpliciTEEConnector(BaseConnector):
                     else:
                         return None
             except Exception as e:
-                logger.error(f"Exception during command execution {command} in VM {self.step_name} (attempt {attempt}/{MAX_ATTEMPTS}): {e}")
+                logger.error(f"Exception during command execution {command} in VM {self.step_name} (attempt {attempt}/{max_attempts}): {e}")
                 await asyncio.sleep(delay)
 
 

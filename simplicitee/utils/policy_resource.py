@@ -1,6 +1,25 @@
-# SPDX-License-Identifier: Apache-2.0
-# File-based Rego v1 policy manager + minimal cpu0 token
+"""Utilities for managing file-based Rego resource policies and token models.
 
+This module defines lightweight Pydantic models used to represent attestation
+tokens (a minimal ``Cpu0Token`` and related claim/evidence models) and a
+convenient file-backed manager, ``RegoResourcePolicyFile``, for modifying
+Rego v1 policy files that contain ``allow if { ... }`` blocks.
+
+Primary responsibilities:
+- Provide typed models for CPU/attestation tokens used when rendering policy
+    constraints.
+- Locate, add, and remove resource-scoped ``allow`` blocks in a Rego file.
+- Ensure an idempotent scaffold (package/import/default) is present and write
+    updates atomically to avoid partial writes.
+
+Public API (high level):
+- ``Cpu0Token``: Pydantic model describing the minimal token shape used by
+    policy constraints.
+- ``RegoResourcePolicyFile``: class with ``add_allow_for_resource``,
+    ``remove_allow_for_resource``, and ``list_allow_resources`` methods.
+
+See the classes and method docstrings below for usage examples and details.
+"""
 from __future__ import annotations
 from typing import Optional, List
 from pathlib import Path
@@ -325,32 +344,3 @@ class RegoResourcePolicyFile:
             tmp.write(text)
             tmp_path = Path(tmp.name)
         os.replace(tmp_path, self.path)
-
-
-# ---------------------------
-# Example usage
-# ---------------------------
-# if __name__ == "__main__":
-#     # File must already exist (will be normalized to have package/import/default).
-#     policy_path = "policy_resources.rego"
-
-#     # Example cpu0 token -> only fields you want to constrain need to be set
-#     tok = Cpu0Token.model_validate({
-#         "ear.status": "affirming",
-#         "ear.trustworthiness-vector": {"hardware": 2, "configuration": 2},
-#         "ear.veraison.annotated-evidence": {
-#             "snp": {"measurement": "eTXndtxZVwSvLTxaxAhXJbevFPWkxjSOrXqSUjLCM5mxLPHd4yJ5GGp0CBBpeb1M"}
-#         }
-#     })
-
-#     mgr = RegoResourcePolicyFile(policy_path)
-
-#     # Add an allow rule for a specific resource using values from the token
-#     mgr.add_allow_for_resource("/test/keys/test2", tok)
-
-#     # List what resources currently have allow-blocks
-#     # print(mgr.list_allow_resources())
-
-#     # Remove the allow rule by resource later on
-#     # removed = mgr.remove_allow_for_resource("/test/keys/test2")
-#     # print("removed:", removed)

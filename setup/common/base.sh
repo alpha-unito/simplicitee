@@ -1,7 +1,6 @@
 # Guard against double-loading
 [[ ${COMMON_SH:-} ]] && return 0; COMMON_SH=1
 
-# Strict mode (adjust to taste)
 set -euo pipefail
 IFS=$'\n\t'
 
