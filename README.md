@@ -28,7 +28,6 @@ After the installation of the required tools, it is possible to build SimpliciTE
 ```bash
 python3 -m venv ~/.virtualenvs/simplicitee
 source ~/.virtualenvs/simplicitee/bin/activate
-pip install -r requirements.txt
 pip install .
 pip install .[streamflow]
 ```
