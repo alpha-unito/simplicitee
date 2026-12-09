@@ -1,22 +1,18 @@
-import os
-import toml
-import subprocess
-import socket
-import re
 import asyncio
-import logging
-import base64
-import tempfile
 import json
-import shlex
+import logging
+import os
+import tempfile
 
-from simplicitee.utils.ssh import *
+from simplicitee import *
+from simplicitee.commands.runtime.exec import execute_on_vm
+from simplicitee.utils import get_logger
 from simplicitee.utils.configuration_file import *
 from simplicitee.utils.policy_resource import *
-from simplicitee import *
-from simplicitee.utils import get_logger
-from simplicitee.commands.runtime.exec import execute_on_vm
-log = get_logger('simplicitee', level=logging.INFO)
+from simplicitee.utils.ssh import *
+
+log = get_logger("simplicitee", level=logging.INFO)
+
 
 async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **extra):
     """
@@ -36,14 +32,14 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
         log.info("Extra deployment parameter:")
         for key, value in extra.items():
             log.info(f"  {key}: {value}")
-        nocc = extra['extra'].get("nocc", "")
+        nocc = extra["extra"].get("nocc", "")
 
     # check that step folder exists
     step_folder_path = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name)
     if not os.path.exists(step_folder_path):
         log.error(f"Step folder does not exist: {step_folder_path}")
         return
-    
+
     # load the configuration file
     conf_file_path = os.path.join(step_folder_path, SIMPLICITEE_STEP_CONF_FILENAME)
     mgr = ConfigManager(conf_file_path)
@@ -66,115 +62,202 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
     step_ovmf = os.path.join(step_folder_path, SIMPLICITEE_OVMF_NAME)
     remote_step_ovmf = os.path.join(remote_step_folder_path, SIMPLICITEE_OVMF_NAME)
     if fde == "enc":
-        remote_step_image = os.path.join(remote_step_folder_path, SIMPLICITEE_ENC_IMAGE_NAME)
-        remote_step_kernel = os.path.join(remote_step_folder_path, SIMPLICITEE_ENC_DIRECT_KERNEL)
-        remote_step_initrd = os.path.join(remote_step_folder_path, SIMPLICITEE_ENC_DIRECT_INITRD)
+        remote_step_image = os.path.join(
+            remote_step_folder_path, SIMPLICITEE_ENC_IMAGE_NAME
+        )
+        remote_step_kernel = os.path.join(
+            remote_step_folder_path, SIMPLICITEE_ENC_DIRECT_KERNEL
+        )
+        remote_step_initrd = os.path.join(
+            remote_step_folder_path, SIMPLICITEE_ENC_DIRECT_INITRD
+        )
         step_kernel = os.path.join(step_folder_path, SIMPLICITEE_ENC_DIRECT_KERNEL)
         step_initrd = os.path.join(step_folder_path, SIMPLICITEE_ENC_DIRECT_INITRD)
         luksUUID = cfg.vm.luksUUID
         luks_key_path = SIMPLICITEE_ROOT_LUKS_KEY_PATH
     elif fde == "integ":
-        remote_step_image = os.path.join(remote_step_folder_path, SIMPLICITEE_INTEG_IMAGE_NAME)
-        remote_step_kernel = os.path.join(remote_step_folder_path, SIMPLICITEE_INTEG_DIRECT_KERNEL)
-        remote_step_initrd = os.path.join(remote_step_folder_path, SIMPLICITEE_INTEG_DIRECT_INITRD)
+        remote_step_image = os.path.join(
+            remote_step_folder_path, SIMPLICITEE_INTEG_IMAGE_NAME
+        )
+        remote_step_kernel = os.path.join(
+            remote_step_folder_path, SIMPLICITEE_INTEG_DIRECT_KERNEL
+        )
+        remote_step_initrd = os.path.join(
+            remote_step_folder_path, SIMPLICITEE_INTEG_DIRECT_INITRD
+        )
         step_kernel = os.path.join(step_folder_path, SIMPLICITEE_INTEG_DIRECT_KERNEL)
         step_initrd = os.path.join(step_folder_path, SIMPLICITEE_INTEG_DIRECT_INITRD)
         luksUUID = cfg.vm.luksUUID_integrity
         luks_key_path = SIMPLICITEE_ROOT_LUKS_INTEG_KEY_PATH
     else:
-        remote_step_image = os.path.join(remote_step_folder_path, SIMPLICITEE_IMAGE_NAME)
-        remote_step_kernel = os.path.join(remote_step_folder_path, SIMPLICITEE_DIRECT_KERNEL)
-        remote_step_initrd = os.path.join(remote_step_folder_path, SIMPLICITEE_DIRECT_INITRD)
+        remote_step_image = os.path.join(
+            remote_step_folder_path, SIMPLICITEE_IMAGE_NAME
+        )
+        remote_step_kernel = os.path.join(
+            remote_step_folder_path, SIMPLICITEE_DIRECT_KERNEL
+        )
+        remote_step_initrd = os.path.join(
+            remote_step_folder_path, SIMPLICITEE_DIRECT_INITRD
+        )
         step_kernel = os.path.join(step_folder_path, SIMPLICITEE_DIRECT_KERNEL)
         step_initrd = os.path.join(step_folder_path, SIMPLICITEE_DIRECT_INITRD)
-    
+
     if fde in ["enc", "integ"] and not luksUUID:
-        log.error("LUKS UUID not found in the configuration file. Cannot proceed with encrypted image deployment.")
+        log.error(
+            "LUKS UUID not found in the configuration file. Cannot proceed with encrypted image deployment."
+        )
         return
 
     # check if image file exists remotely
     log.info("Checking remotely for VM image file")
-    check_ssh_command = create_ssh_command(cfg.remote_config.ssh_config_path, cfg.remote_config.ssh_hostname, ['ls', '-l', remote_step_image], (None, None), test=True)
+    check_ssh_command = create_ssh_command(
+        cfg.remote_config.ssh_config_path,
+        cfg.remote_config.ssh_hostname,
+        ["ls", "-l", remote_step_image],
+        (None, None),
+        test=True,
+    )
     process = await execute_command(check_ssh_command, stdin=False)
     stdout, stderr = await process.communicate()
     returncode = decode_ssh_returncode(check_ssh_command, process.returncode)
-    out = decode_output(stdout, stderr, returncode, logger=None, success_msg="VM image exist remotely", failure_default_msg="VM image does not exist remotely")
-    if out[1] == 2 : 
+    out = decode_output(
+        stdout,
+        stderr,
+        returncode,
+        logger=None,
+        success_msg="VM image exist remotely",
+        failure_default_msg="VM image does not exist remotely",
+    )
+    if out[1] == 2:
         log.info(f"VM image file not found remotely ({remote_step_image})")
         return
 
     # check for OVMF file
     log.info("Checking remotely for OVMF file")
-    check_ssh_command = create_ssh_command(cfg.remote_config.ssh_config_path, cfg.remote_config.ssh_hostname, ['ls', '-l', remote_step_ovmf], (None, None), test=True)
+    check_ssh_command = create_ssh_command(
+        cfg.remote_config.ssh_config_path,
+        cfg.remote_config.ssh_hostname,
+        ["ls", "-l", remote_step_ovmf],
+        (None, None),
+        test=True,
+    )
     process = await execute_command(check_ssh_command, stdin=False)
     stdout, stderr = await process.communicate()
     returncode = decode_ssh_returncode(check_ssh_command, process.returncode)
-    out = decode_output(stdout, stderr, returncode, logger=None, success_msg="OVMF file exist remotely", failure_default_msg="OVMF file does not exist remotely")
-    if out[1] == 2 : 
+    out = decode_output(
+        stdout,
+        stderr,
+        returncode,
+        logger=None,
+        success_msg="OVMF file exist remotely",
+        failure_default_msg="OVMF file does not exist remotely",
+    )
+    if out[1] == 2:
         log.info(f"OVMF file not found remotely ({remote_step_ovmf})")
         return
 
     # check for disks
     qemu_disk_command = ""
-    qemu_append_command = f" -append \"console=ttyS0 ip=dhcp step={step_name} "
+    qemu_append_command = f' -append "console=ttyS0 ip=dhcp step={step_name} '
     boot_index = 2
     if cfg.disks:
         for disk in cfg.disks:
-            remote_disk_path = os.path.join(remote_step_folder_path, disk.name+".qcow2")
+            remote_disk_path = os.path.join(
+                remote_step_folder_path, disk.name + ".qcow2"
+            )
             log.info(f"Checking remotely for additional disk files: {remote_disk_path}")
             # check that disk file exists remotely
-            check_ssh_command = create_ssh_command(cfg.remote_config.ssh_config_path, cfg.remote_config.ssh_hostname, ['ls', '-l', remote_disk_path], (None, None), test=True)
+            check_ssh_command = create_ssh_command(
+                cfg.remote_config.ssh_config_path,
+                cfg.remote_config.ssh_hostname,
+                ["ls", "-l", remote_disk_path],
+                (None, None),
+                test=True,
+            )
             process = await execute_command(check_ssh_command, stdin=False)
             stdout, stderr = await process.communicate()
             returncode = decode_ssh_returncode(check_ssh_command, process.returncode)
-            out = decode_output(stdout, stderr, returncode, logger=None, success_msg=f"Disk file {disk.name} exist remotely", failure_default_msg=f"Disk file {disk.name} does not exist remotely")
-            if out[1] == 2 : 
+            out = decode_output(
+                stdout,
+                stderr,
+                returncode,
+                logger=None,
+                success_msg=f"Disk file {disk.name} exist remotely",
+                failure_default_msg=f"Disk file {disk.name} does not exist remotely",
+            )
+            if out[1] == 2:
                 log.info(f"Disk file not found remotely ({remote_disk_path})")
                 return
             qemu_disk_command += f" -drive if=none,format=qcow2,file={remote_disk_path},id={disk.name} -device scsi-hd,drive={disk.name},bootindex={boot_index} "
             # Use the stored UUID (LUKS UUID for encrypted disks, filesystem UUID for plain disks)
             disk_uuid = disk.UUID if disk.UUID else ""
             if not disk_uuid:
-                log.error(f"Disk {disk.name} has no UUID set in configuration. Run prepare_data again.")
+                log.error(
+                    f"Disk {disk.name} has no UUID set in configuration. Run prepare_data again."
+                )
                 return
             qemu_append_command += f" disk={disk.name}:{disk.mount_point}:{disk_uuid} "
             boot_index += 1
-    
+
     # check for kernel and initrd files
     log.info("Checking remotely for kernel file")
-    check_ssh_command = create_ssh_command(cfg.remote_config.ssh_config_path, cfg.remote_config.ssh_hostname, ['ls', '-l', remote_step_kernel], (None, None), test=True)
+    check_ssh_command = create_ssh_command(
+        cfg.remote_config.ssh_config_path,
+        cfg.remote_config.ssh_hostname,
+        ["ls", "-l", remote_step_kernel],
+        (None, None),
+        test=True,
+    )
     process = await execute_command(check_ssh_command, stdin=False)
     stdout, stderr = await process.communicate()
     returncode = decode_ssh_returncode(check_ssh_command, process.returncode)
-    out = decode_output(stdout, stderr, returncode, logger=None, success_msg="Kernel file exist remotely", failure_default_msg="Kernel file does not exist remotely")
-    if out[1] == 2 : 
+    out = decode_output(
+        stdout,
+        stderr,
+        returncode,
+        logger=None,
+        success_msg="Kernel file exist remotely",
+        failure_default_msg="Kernel file does not exist remotely",
+    )
+    if out[1] == 2:
         log.info(f"Kernel file not found remotely ({remote_step_kernel})")
         return
 
     log.info("Checking remotely for initrd file")
-    check_ssh_command = create_ssh_command(cfg.remote_config.ssh_config_path, cfg.remote_config.ssh_hostname, ['ls', '-l', remote_step_initrd], (None, None), test=True)
+    check_ssh_command = create_ssh_command(
+        cfg.remote_config.ssh_config_path,
+        cfg.remote_config.ssh_hostname,
+        ["ls", "-l", remote_step_initrd],
+        (None, None),
+        test=True,
+    )
     process = await execute_command(check_ssh_command, stdin=False)
     stdout, stderr = await process.communicate()
     returncode = decode_ssh_returncode(check_ssh_command, process.returncode)
-    out = decode_output(stdout, stderr, returncode, logger=None, success_msg="Initrd file exist remotely", failure_default_msg="Initrd file does not exist remotely")
-    if out[1] == 2 : 
+    out = decode_output(
+        stdout,
+        stderr,
+        returncode,
+        logger=None,
+        success_msg="Initrd file exist remotely",
+        failure_default_msg="Initrd file does not exist remotely",
+    )
+    if out[1] == 2:
         log.info(f"Initrd file not found remotely ({remote_step_initrd})")
         return
-    
-    if fde in ["enc", "integ"]:
-        qemu_append_command += f" cryptopts=source=UUID={luksUUID},target=luksroot,key={luks_key_path},luks root=/dev/mapper/luksroot\" "
-    else:
-        qemu_append_command += f" root=/dev/sda1 rw\" "
 
-    kernel_hashes_option = ",kernel-hashes=on"  
+    if fde in ["enc", "integ"]:
+        qemu_append_command += f' cryptopts=source=UUID={luksUUID},target=luksroot,key={luks_key_path},luks root=/dev/mapper/luksroot" '
+    else:
+        qemu_append_command += ' root=/dev/sda1 rw" '
+
+    kernel_hashes_option = ",kernel-hashes=on"
     qemu_direct_command = f" -kernel {remote_step_kernel} -initrd {remote_step_initrd} "
-    
+
     # extract just the command line content without -append and quotes for measurement
     cmdline_for_measurement = qemu_append_command.strip()
-    if cmdline_for_measurement.startswith('-append "'):
-        cmdline_for_measurement = cmdline_for_measurement[len('-append "'):]
-    if cmdline_for_measurement.endswith('"'):
-        cmdline_for_measurement = cmdline_for_measurement[:-1]
+    cmdline_for_measurement = cmdline_for_measurement.removeprefix('-append "')
+    cmdline_for_measurement = cmdline_for_measurement.removesuffix('"')
     cmdline_for_measurement = cmdline_for_measurement.strip()
 
     if hardware_type == "nocc":
@@ -186,38 +269,66 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
         log.info("Applying updated resource policy to KBS")
         kbs_cmd = [
             kbs_client,
-            "--cert-file", kbs_cert,
-            "--url", kbs_url,
+            "--cert-file",
+            kbs_cert,
+            "--url",
+            kbs_url,
             "config",
-            "--auth-private-key", auth_private_key,
+            "--auth-private-key",
+            auth_private_key,
             "set-resource-policy",
-            "--policy-file", SIMPLICITEE_RESOURCE_POLICY_FILE
+            "--policy-file",
+            SIMPLICITEE_RESOURCE_POLICY_FILE,
         ]
         execute_local_command(kbs_cmd, logger=log)
 
         qemu_command = f"{hypervisor} -enable-kvm -machine q35 -m {memory}M -smp {vcpu} -device virtio-scsi-pci,id=scsi0 -drive if=none,format=qcow2,file={remote_step_image},id=root_disk -device scsi-hd,drive=root_disk,bootindex=1 {qemu_disk_command} -netdev bridge,id=vmnic,br=virbr0 -device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic,romfile=,mac={mac_address} -display none -daemonize -bios {remote_step_ovmf} {qemu_direct_command} {qemu_append_command}"
         log.info(f"Starting VM with command: {qemu_command}")
 
-        ssh_qemu_command = create_ssh_command(ssh_config_path, remote_host, qemu_command.split(" "), (None, None), test=False)
+        ssh_qemu_command = create_ssh_command(
+            ssh_config_path,
+            remote_host,
+            qemu_command.split(" "),
+            (None, None),
+            test=False,
+        )
         process = await execute_command(ssh_qemu_command, stdin=False)
         stdout, stderr = await process.communicate()
         returncode = decode_ssh_returncode(ssh_qemu_command, process.returncode)
-        out = decode_output(stdout, stderr, returncode, logger=log, success_msg="VM started successfully in no-CC mode", failure_default_msg="Failed to start VM in no-CC mode")
-        if out[1]: return
-    
+        out = decode_output(
+            stdout,
+            stderr,
+            returncode,
+            logger=log,
+            success_msg="VM started successfully in no-CC mode",
+            failure_default_msg="Failed to start VM in no-CC mode",
+        )
+        if out[1]:
+            return
+
     elif hardware_type == "snp":
         cpu_family = cfg.snp.cpu_family
         if nocc == "":
             log.info("Calculating SEV-SNP measurement")
-            result = calculate_sev_measurment(vcpu, cpu_family, step_ovmf, step_kernel, step_initrd, cmdline_for_measurement, hardware_type)
+            result = calculate_sev_measurment(
+                vcpu,
+                cpu_family,
+                step_ovmf,
+                step_kernel,
+                step_initrd,
+                cmdline_for_measurement,
+                hardware_type,
+            )
             log.info(f"SEV-SNP Measurement (base64): {result}")
-            tok = Cpu0Token.model_validate({
-                "ear.status": "affirming",
-                "ear.trustworthiness-vector": {"hardware": 2, "configuration": 2},
-                "ear.veraison.annotated-evidence": {
-                    "snp": {"measurement": f"{result}"}
+            tok = Cpu0Token.model_validate(
+                {
+                    "ear.status": "affirming",
+                    "ear.trustworthiness-vector": {"hardware": 2, "configuration": 2},
+                    "ear.veraison.annotated-evidence": {
+                        "snp": {"measurement": f"{result}"}
+                    },
                 }
-            })
+            )
             tok_mgr = RegoResourcePolicyFile(SIMPLICITEE_RESOURCE_POLICY_FILE)
             tok_mgr.add_allow_for_resource(f"/{step_name}/keys/", tok)
             log.info("Deploying VM in SEV-SNP mode")
@@ -234,21 +345,39 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
         log.info("Applying updated resource policy to KBS")
         kbs_cmd = [
             kbs_client,
-            "--cert-file", kbs_cert,
-            "--url", kbs_url,
+            "--cert-file",
+            kbs_cert,
+            "--url",
+            kbs_url,
             "config",
-            "--auth-private-key", auth_private_key,
+            "--auth-private-key",
+            auth_private_key,
             "set-resource-policy",
-            "--policy-file", SIMPLICITEE_RESOURCE_POLICY_FILE
+            "--policy-file",
+            SIMPLICITEE_RESOURCE_POLICY_FILE,
         ]
         execute_local_command(kbs_cmd, logger=log)
 
-        ssh_qemu_command = create_ssh_command(ssh_config_path, remote_host, qemu_command.split(" "), (None, None), test=False)
+        ssh_qemu_command = create_ssh_command(
+            ssh_config_path,
+            remote_host,
+            qemu_command.split(" "),
+            (None, None),
+            test=False,
+        )
         process = await execute_command(ssh_qemu_command, stdin=False)
         stdout, stderr = await process.communicate()
         returncode = decode_ssh_returncode(ssh_qemu_command, process.returncode)
-        out = decode_output(stdout, stderr, returncode, logger=log, success_msg=f"VM {step_name} started successfully", failure_default_msg=f"Failed to start VM {step_name}")
-        if out[1]: return
+        out = decode_output(
+            stdout,
+            stderr,
+            returncode,
+            logger=log,
+            success_msg=f"VM {step_name} started successfully",
+            failure_default_msg=f"Failed to start VM {step_name}",
+        )
+        if out[1]:
+            return
 
     elif hardware_type == "tdx":
         log.info("Deploying VM in TDX mode")
@@ -257,7 +386,8 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
         if nocc == "":
             log.info("Checking for free CID in the remote host")
             cid = await find_free_cid(cfg)
-            if cid == 0: return
+            if cid == 0:
+                return
             qemu_command = (
                 f"{hypervisor} -cpu host -accel kvm "
                 f"-machine q35,kernel_irqchip=split,confidential-guest-support=tdx,memory-backend=mem0 "
@@ -278,24 +408,33 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
             )
 
             log.info("Calculating TDX measurements")
-            metadata_file = create_tdx_config_for_measurement(vcpu, memory, step_ovmf, step_kernel, step_initrd, cmdline_for_measurement)
+            metadata_file = create_tdx_config_for_measurement(
+                vcpu,
+                memory,
+                step_ovmf,
+                step_kernel,
+                step_initrd,
+                cmdline_for_measurement,
+            )
             measurements = calculate_tdx_measurement(metadata_file)
 
-            tok = Cpu0Token.model_validate({
-                "ear.status": "affirming",
-                "ear.trustworthiness-vector": {"hardware": 2, "configuration": 2},
-                "ear.veraison.annotated-evidence": {
-                    "tdx" : {
-                        "quote": {
-                            "body": {
-                                "mr_td": f"{measurements.get('MRTD')}",
-                                "rtmr_1": f"{measurements.get('RTMR1')}",
-                                "rtmr_2": f"{measurements.get('RTMR2')}"
+            tok = Cpu0Token.model_validate(
+                {
+                    "ear.status": "affirming",
+                    "ear.trustworthiness-vector": {"hardware": 2, "configuration": 2},
+                    "ear.veraison.annotated-evidence": {
+                        "tdx": {
+                            "quote": {
+                                "body": {
+                                    "mr_td": f"{measurements.get('MRTD')}",
+                                    "rtmr_1": f"{measurements.get('RTMR1')}",
+                                    "rtmr_2": f"{measurements.get('RTMR2')}",
+                                }
                             }
                         }
-                    }
+                    },
                 }
-            })
+            )
             tok_mgr = RegoResourcePolicyFile(SIMPLICITEE_RESOURCE_POLICY_FILE)
             tok_mgr.add_allow_for_resource(f"/{step_name}/keys/", tok)
         else:
@@ -322,29 +461,45 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
         log.info("Applying updated resource policy to KBS")
         kbs_cmd = [
             kbs_client,
-            "--cert-file", kbs_cert,
-            "--url", kbs_url,
+            "--cert-file",
+            kbs_cert,
+            "--url",
+            kbs_url,
             "config",
-            "--auth-private-key", auth_private_key,
+            "--auth-private-key",
+            auth_private_key,
             "set-resource-policy",
-            "--policy-file", SIMPLICITEE_RESOURCE_POLICY_FILE
+            "--policy-file",
+            SIMPLICITEE_RESOURCE_POLICY_FILE,
         ]
         execute_local_command(kbs_cmd, logger=log)
 
         log.info(f"Starting VM with command: {qemu_command}")
-        ssh_qemu_command = create_ssh_command(ssh_config_path, remote_host, [qemu_command], (None, None), test=False)
+        ssh_qemu_command = create_ssh_command(
+            ssh_config_path, remote_host, [qemu_command], (None, None), test=False
+        )
         process = await execute_command(ssh_qemu_command, stdin=False)
         stdout, stderr = await process.communicate()
         returncode = decode_ssh_returncode(ssh_qemu_command, process.returncode)
-        out = decode_output(stdout, stderr, returncode, logger=log, success_msg="VM started successfully in TDX mode", failure_default_msg="Failed to start VM in TDX mode")
-        if out[1]: return
+        out = decode_output(
+            stdout,
+            stderr,
+            returncode,
+            logger=log,
+            success_msg="VM started successfully in TDX mode",
+            failure_default_msg="Failed to start VM in TDX mode",
+        )
+        if out[1]:
+            return
     else:
         log.error(f"Unsupported hardware type: {hardware_type}")
         return
 
-    # ensure the VM has the cmdline file written 
-    log.info(f"Storing the command line used to boot the VM in {SIMPLICITEE_KERNEL_CMDLINE_PATH} inside the VM (will retry until accepted)")
-    heredoc_delim = 'EOF_SIMPLICITEE'
+    # ensure the VM has the cmdline file written
+    log.info(
+        f"Storing the command line used to boot the VM in {SIMPLICITEE_KERNEL_CMDLINE_PATH} inside the VM (will retry until accepted)"
+    )
+    heredoc_delim = "EOF_SIMPLICITEE"
     heredoc_cmd = (
         f"cat > {SIMPLICITEE_KERNEL_CMDLINE_PATH} <<'{heredoc_delim}'\n"
         f"{cmdline_for_measurement}\n"
@@ -355,7 +510,14 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
         "-lc",
         heredoc_cmd,
     ]
-    out = await execute_on_vm(step_name, echo_shell_cmd, test=True, quiet=False, stdin=False, vm_user_ip=(cfg.vm.username, ip_address))
+    out = await execute_on_vm(
+        step_name,
+        echo_shell_cmd,
+        test=True,
+        quiet=False,
+        stdin=False,
+        vm_user_ip=(cfg.vm.username, ip_address),
+    )
     if out[1] == 0:
         log.info(f"Echo command executed successfully inside VM {step_name}")
     else:
@@ -368,21 +530,36 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
     disk_unlock_complete = False
     check_cmd = ["cat", SIMPLICITEE_UNLOCK_DISKS_LOG_PATH]
     for _ in range(numbers_of_reads):
-        out = await execute_on_vm(step_name, check_cmd, test=True, quiet=False, stdin=False, vm_user_ip=(cfg.vm.username, ip_address))
+        out = await execute_on_vm(
+            step_name,
+            check_cmd,
+            test=True,
+            quiet=False,
+            stdin=False,
+            vm_user_ip=(cfg.vm.username, ip_address),
+        )
         if out[1] == 0:
             output = out[0]
             if "FINISHED" in output:
                 disk_unlock_complete = True
-                log.info(f"VM {step_name} disks unlocked and mounted (FINISHED detected)")
+                log.info(
+                    f"VM {step_name} disks unlocked and mounted (FINISHED detected)"
+                )
                 break
             elif "ERROR" in output:
-                log.error(f"Error found in unlock_disks log inside VM {step_name}\n: {output}")
+                log.error(
+                    f"Error found in unlock_disks log inside VM {step_name}\n: {output}"
+                )
                 return
             else:
-                log.info(f"Disk unlock not yet complete inside VM {step_name}, retrying in 1 seconds")
+                log.info(
+                    f"Disk unlock not yet complete inside VM {step_name}, retrying in 1 seconds"
+                )
                 await asyncio.sleep(1)
     if not disk_unlock_complete:
-        log.error(f"After {numbers_of_reads} reads the VM did not unlock disks. Output of the log of the disks:\n{output}")
+        log.error(
+            f"After {numbers_of_reads} reads the VM did not unlock disks. Output of the log of the disks:\n{output}"
+        )
         return
 
     # Save runtime configuration
@@ -395,7 +572,10 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
     if hardware_type == "tdx" and nocc == "":
         cfg = mgr.update("tdx.cid", cid)
 
-def calculate_sev_measurment(vcpu, cpu_family, ovmf, kernel, initrd, cmdline, hardware_type):
+
+def calculate_sev_measurment(
+    vcpu, cpu_family, ovmf, kernel, initrd, cmdline, hardware_type
+):
     if hardware_type == "snp":
         command = [
             SIMPLICITEE_SNP_MEASUREMENT_TOOL,
@@ -406,34 +586,49 @@ def calculate_sev_measurment(vcpu, cpu_family, ovmf, kernel, initrd, cmdline, ha
             f"--ovmf={ovmf}",
             f"--kernel={kernel}",
             f"--initrd={initrd}",
-            f"--append={cmdline}"
+            f"--append={cmdline}",
         ]
         log.info(f"Calculating SEV-SNP measurement with command: {' '.join(command)}")
-        result = execute_local_command(command, logger=log, check=True, capture_output=True)
+        result = execute_local_command(
+            command, logger=log, check=True, capture_output=True
+        )
         return result.stdout.decode().strip()
     elif hardware_type == "sev":
         return "SEV measurement"
     elif hardware_type == "es":
         return "ES measurement"
 
+
 async def find_free_cid(config):
     ssh_config_path = config.remote_config.ssh_config_path
     remote_host = config.remote_config.ssh_hostname
 
-    qemu_command = "ps -eo args | grep qemu-system | sed -n 's/.*guest-cid=\\([0-9]\\+\\).*/\\1/p'"
-    ssh_qemu_command = create_ssh_command(ssh_config_path, remote_host, [qemu_command], (None, None), test=False)
+    qemu_command = (
+        "ps -eo args | grep qemu-system | sed -n 's/.*guest-cid=\\([0-9]\\+\\).*/\\1/p'"
+    )
+    ssh_qemu_command = create_ssh_command(
+        ssh_config_path, remote_host, [qemu_command], (None, None), test=False
+    )
     process = await execute_command(ssh_qemu_command, stdin=False)
     stdout, stderr = await process.communicate()
     returncode = decode_ssh_returncode(ssh_qemu_command, process.returncode)
-    out = decode_output(stdout, stderr, returncode, logger=None, success_msg="Successfully fetched used CIDs", failure_default_msg="Failed to fetch used CIDs")
-    if out[1]: return
+    out = decode_output(
+        stdout,
+        stderr,
+        returncode,
+        logger=None,
+        success_msg="Successfully fetched used CIDs",
+        failure_default_msg="Failed to fetch used CIDs",
+    )
+    if out[1]:
+        return
     # in out[0] we have the used CIDs, one per line
     used_cids = set()
     for line in out[0].splitlines():
         line = line.strip()
         if line.isdigit():
             used_cids.add(int(line))
-    
+
     # return a random free cid between 3 and 65535
     for cid in range(3, 65536):
         if cid not in used_cids:
@@ -441,6 +636,7 @@ async def find_free_cid(config):
             return cid
     log.error("No free CID found")
     return 0
+
 
 def create_tdx_config_for_measurement(ncpu, memory, bios, kernel, initrd, cmdline):
     # Return a JSON object containing the TDX configuration for measurement
@@ -453,26 +649,25 @@ def create_tdx_config_for_measurement(ncpu, memory, bios, kernel, initrd, cmdlin
             "rsdp": SIMPLICITEE_TDX_MOK_RSDP,
             "table_loader": SIMPLICITEE_TDX_MOK_TABLE_LOADER,
             "boot_order": SIMPLICITEE_TDX_MOK_BOOTORDER,
-            "path_boot_xxxx": SIMPLICITEE_TDX_MOK_FOLDER
+            "path_boot_xxxx": SIMPLICITEE_TDX_MOK_FOLDER,
         },
         "direct": {
             "kernel": f"{kernel}",
             "initrd": f"{initrd}",
-            "cmdline": f"{cmdline}"
-        }
+            "cmdline": f"{cmdline}",
+        },
     }
     # print to temporary file and return the file path
     # Open temporary file in text mode so json.dump can write str (not bytes).
-    with tempfile.NamedTemporaryFile(delete=False, mode='w', encoding='utf-8') as tmp_file:
+    with tempfile.NamedTemporaryFile(
+        delete=False, mode="w", encoding="utf-8"
+    ) as tmp_file:
         json.dump(config, tmp_file)
         return tmp_file.name
 
+
 def calculate_tdx_measurement(metadata_file):
-    command = [
-        SIMPLICITEE_TDX_MEASUREMENT_TOOL,
-        "--two-pass-add-pages",
-        metadata_file
-    ]
+    command = [SIMPLICITEE_TDX_MEASUREMENT_TOOL, "--two-pass-add-pages", metadata_file]
     log.info(f"Running TDX measurement with command: {' '.join(command)}")
     result = execute_local_command(command, logger=log, check=True, capture_output=True)
     measurements = {}

@@ -3,9 +3,11 @@ from __future__ import annotations
 import asyncio
 import io
 import logging
+import shlex
 from collections.abc import MutableMapping, MutableSequence
+from contextlib import AbstractAsyncContextManager
 from importlib.resources import files
-from typing import AsyncContextManager, cast
+from typing import cast
 
 from streamflow.core import utils
 from streamflow.core.data import StreamWrapper
@@ -18,10 +20,10 @@ from streamflow.deployment.stream import (
 )
 from streamflow.log_handler import logger
 
+from simplicitee.commands.runtime.exec import create_process, execute_on_vm
 from simplicitee.commands.runtime.inspect import inspect_vm
 from simplicitee.commands.runtime.start import deploy_vm
-from simplicitee.commands.runtime.stop import teardown_vm
-from simplicitee.commands.runtime.exec import create_process, execute_on_vm
+
 
 class SimpliciTEEConnector(BaseConnector):
     def __init__(
@@ -60,7 +62,7 @@ class SimpliciTEEConnector(BaseConnector):
                 memory=self.memory,
                 vcpu=self.vcpu,
                 step_name=self.step_name,
-                extra=self.extra
+                extra=self.extra,
             )
 
     @classmethod
@@ -100,7 +102,7 @@ class SimpliciTEEConnector(BaseConnector):
 
     async def get_stream_reader(
         self, command: MutableSequence[str], location: ExecutionLocation
-    ) -> AsyncContextManager[StreamWrapper]:
+    ) -> AbstractAsyncContextManager[StreamWrapper]:
         return SubprocessStreamReaderWrapperContextManager(
             coro=create_process(
                 step_name=self.step_name, command=command, test=True, stdin=False
@@ -109,7 +111,7 @@ class SimpliciTEEConnector(BaseConnector):
 
     async def get_stream_writer(
         self, command: MutableSequence[str], location: ExecutionLocation
-    ) -> AsyncContextManager[StreamWrapper]:
+    ) -> AbstractAsyncContextManager[StreamWrapper]:
         return SubprocessStreamWriterWrapperContextManager(
             coro=create_process(
                 step_name=self.step_name, command=command, test=True, stdin=True
@@ -146,7 +148,7 @@ class SimpliciTEEConnector(BaseConnector):
                     job=f"for job {job_name}" if job_name else "",
                 )
             )
-        command = utils.encode_command(command, 'sh')
+        command = utils.encode_command(command, "sh")
 
         attempt = 0
         max_attempts = 1000
@@ -155,27 +157,31 @@ class SimpliciTEEConnector(BaseConnector):
             attempt += 1
             try:
                 if isinstance(command, list):
-                    command = " ".join(shlex.quote(arg) for arg in command)
+                    command = shlex.join(command)
                 decoded, return_code = await execute_on_vm(
                     step_name=self.step_name,
                     command=["sh", "-c", f"'{command}'"],
                     test=True,
                     quiet=False,
                     stdin=False,
-                    decode_errs=False)
+                    decode_errs=False,
+                )
                 if return_code > 1:
-                    logger.warning(f"Waiting {delay} seconds for retry {command} in VM {self.step_name} with error code {return_code}")
+                    logger.warning(
+                        f"Waiting {delay} seconds for retry {command} in VM {self.step_name} with error code {return_code}"
+                    )
                     await asyncio.sleep(delay)
-                    delay = delay + delay/2
+                    delay = delay + delay / 2
                 else:
                     if capture_output:
                         return cast(io.StringIO, decoded), return_code
                     else:
                         return None
-            except Exception as e:
-                logger.error(f"Exception during command execution {command} in VM {self.step_name} (attempt {attempt}/{max_attempts}): {e}")
+            except (OSError, ValueError) as e:
+                logger.error(
+                    f"Exception during command execution {command} in VM {self.step_name} (attempt {attempt}/{max_attempts}): {e}"
+                )
                 await asyncio.sleep(delay)
-
 
     async def undeploy(self, external: bool) -> None:
         if not external:

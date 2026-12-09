@@ -9,11 +9,44 @@ authors = [
     {name = "Iacopo Colonnelli", email = "iacopo.colonnelli@unito.it"}
 ]
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 license = {text = "LGPL-3.0-or-later"}
-dynamic = ["dependencies", "optional-dependencies", "version"]
+dependencies = [
+    "pydantic==2.14.4",
+    "click==8.5.1",
+]
+version = "0.0.1"
+
+[project.optional-dependencies]
+streamflow = [
+    "streamflow>=0.2.0,<0.3.0"
+]
+
+[dependency-groups]
+dev = [
+    {include-group = "bandit"},
+    {include-group = "lint"},
+    {include-group = "test"},
+    {include-group = "typing"},
+]
+bandit = [
+    "bandit==1.9.4"
+]
+lint = [
+    "black==26.10.1",
+    "codespell==2.4.3",
+    "pyupgrade==3.21.2",
+    "ruff==0.17.6"
+]
+test = [
+    "pytest==9.2.0"
+]
+typing = [
+    "mypy==2.4.1",
+]
 
 [project.urls]
+Package = "https://pypi.org/project/simplicitee"
 Repository = "https://github.com/alpha-unito/simplicitee"
 
 [project.entry-points]
@@ -35,9 +68,3 @@ zip-safe = true
 "simplicitee.utils" = ["cloud_init_template/*"] 
 "streamflow.plugins.unito.simplicitee" = ["schemas/*.json"]
 
-[tool.setuptools.dynamic]
-dependencies = {file = "requirements.txt"}
-version = {attr = "simplicitee.version.VERSION"}
-
-[tool.setuptools.dynamic.optional-dependencies]
-streamflow = {file = "streamflow-requirements.txt"}

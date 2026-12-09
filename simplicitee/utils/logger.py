@@ -8,11 +8,11 @@ Usage:
     log = get_logger(__name__)
     log.info("hello")
 """
+
 from __future__ import annotations
 
 import logging
 from logging import Logger
-from typing import Optional
 
 _DEFAULT_LOG_FORMAT = "%(asctime)s %(levelname)-8s %(message)s"
 _DEFAULT_DATEFMT = "%Y-%m-%d %H:%M:%S"
@@ -27,7 +27,7 @@ def _ensure_handler(logger: Logger, level: int) -> None:
         logger.addHandler(handler)
 
 
-def get_logger(name: str = "simplicitee", level: Optional[int] = None) -> Logger:
+def get_logger(name: str = "simplicitee", level: int | None = None) -> Logger:
     """Return a configured logger instance.
 
     - name: logger name (usually __name__ from callers)

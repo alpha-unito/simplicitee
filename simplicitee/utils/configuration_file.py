@@ -17,19 +17,21 @@ See the classes and method docstrings below for examples and usage details.
 """
 
 from __future__ import annotations
-from typing import Optional, Literal, Any, Dict, get_args
+
 from pathlib import Path
+from typing import Any, Literal, get_args
 
 from pydantic import BaseModel, ValidationError, model_validator
-from tomlkit import parse as toml_parse, dumps as toml_dumps
 from tomlkit import document as toml_document
-
+from tomlkit import dumps as toml_dumps
+from tomlkit import parse as toml_parse
 
 # ---------- Schema ----------
 
 HardwareType = Literal["nocc", "snp", "es", "sev", "tdx", "sgx"]
 # Tuple of hardware keys derived from the Literal so we have a single source of truth
 HARDWARE_KEYS = tuple(get_args(HardwareType))
+
 
 class RemoteConfig(BaseModel):
     ssh_config_path: str
@@ -38,24 +40,29 @@ class RemoteConfig(BaseModel):
     remote_hypervisor: str
     hardware_type: HardwareType
 
+
 class Attestation(BaseModel):
     kbs_url: str
     kbs_client: str
     kbs_admin_key: str
     kbs_cert_file: str
 
+
 class VM(BaseModel):
     username: str
     luksUUID: str
     luksUUID_integrity: str
 
+
 class DiskEntry(BaseModel):
     """Represents a single disk configuration."""
+
     name: str
     mount_point: str
     type: Literal["plain", "enc", "integ"]
     key: str  # Path to the key
     UUID: str
+
 
 class Runtime(BaseModel):
     vcpu: int
@@ -64,39 +71,46 @@ class Runtime(BaseModel):
     mac_address: str
     fde: str
 
+
 # Hardware-specific sections (add fields as you need)
 class NoCCConfig(BaseModel):
     pass
 
+
 class SNPConfig(BaseModel):
     cpu_family: str
+
 
 class ESConfig(BaseModel):
     pass
 
+
 class SEVConfig(BaseModel):
     pass
 
+
 class TDXConfig(BaseModel):
-    cid: Optional[int] = 0
+    cid: int | None = 0
+
 
 class SGXConfig(BaseModel):
     pass
+
 
 class Config(BaseModel):
     remote_config: RemoteConfig
     attestation: Attestation
     runtime: Runtime
     vm: VM
-    disks: Optional[list[DiskEntry]] = None
+    disks: list[DiskEntry] | None = None
 
     # Optional per-type sections (only the chosen one must be present)
-    nocc: Optional[NoCCConfig] = None
-    snp: Optional[SNPConfig] = None
-    es: Optional[ESConfig] = None
-    sev: Optional[SEVConfig] = None
-    tdx: Optional[TDXConfig] = None
-    sgx: Optional[SGXConfig] = None
+    nocc: NoCCConfig | None = None
+    snp: SNPConfig | None = None
+    es: ESConfig | None = None
+    sev: SEVConfig | None = None
+    tdx: TDXConfig | None = None
+    sgx: SGXConfig | None = None
 
     @model_validator(mode="after")
     def validate_hardware_singleton(self):
@@ -112,6 +126,7 @@ class Config(BaseModel):
     def to_dict(self) -> dict:
         return self.model_dump(exclude_none=True)
 
+
 # ---------- Manager ----------
 class ConfigManager:
     """
@@ -123,7 +138,7 @@ class ConfigManager:
 
     def __init__(self, path: str | Path):
         self.path = Path(path)
-        self.model: Optional[Config] = None
+        self.model: Config | None = None
 
     # ---- Lifecycle ----
     def load(self) -> Config:
@@ -155,7 +170,7 @@ class ConfigManager:
         attestation: Attestation,
         runtime: Runtime,
         vm: VM,
-        hardware_opts: Dict[str, Any] | None = None,
+        hardware_opts: dict[str, Any] | None = None,
         overwrite: bool = False,
     ) -> Config:
         if self.path.exists() and not overwrite:
@@ -164,9 +179,11 @@ class ConfigManager:
             )
 
         # Build the per-hw section dict with only one key populated
-        hw_sections: Dict[str, Any] = {k: None for k in HARDWARE_KEYS}
+        hw_sections: dict[str, Any] = {k: None for k in HARDWARE_KEYS}
         hardware_opts = hardware_opts or {}
-        hw_sections[remote_config.hardware_type] = self._build_hw_section(remote_config.hardware_type, hardware_opts)
+        hw_sections[remote_config.hardware_type] = self._build_hw_section(
+            remote_config.hardware_type, hardware_opts
+        )
 
         cfg = Config(
             remote_config=remote_config,
@@ -193,7 +210,7 @@ class ConfigManager:
             "tdx": None,
             "sgx": None,
         }
-        
+
         # Create the appropriate hardware config based on type
         if hardware_type == "nocc":
             hw_configs["nocc"] = NoCCConfig()
@@ -207,14 +224,22 @@ class ConfigManager:
             hw_configs["tdx"] = TDXConfig(cid=0)
         elif hardware_type == "sgx":
             hw_configs["sgx"] = SGXConfig()
-        
+
         empty_config = Config(
-            remote_config=RemoteConfig(ssh_config_path="", ssh_hostname="", remote_home="", remote_hypervisor="", hardware_type=hardware_type),
-            attestation=Attestation(kbs_url="", kbs_client="", kbs_admin_key="", kbs_cert_file=""),
+            remote_config=RemoteConfig(
+                ssh_config_path="",
+                ssh_hostname="",
+                remote_home="",
+                remote_hypervisor="",
+                hardware_type=hardware_type,
+            ),
+            attestation=Attestation(
+                kbs_url="", kbs_client="", kbs_admin_key="", kbs_cert_file=""
+            ),
             runtime=Runtime(vcpu=0, memory=0, ip_address="", mac_address="", fde=""),
             vm=VM(username="", luksUUID="", luksUUID_integrity=""),
             disks=[],
-            **hw_configs
+            **hw_configs,
         )
         self.model = empty_config
         return empty_config
@@ -271,19 +296,28 @@ class ConfigManager:
         try:
             self.model = Config.parse_obj(data)
         except ValidationError as e:
-            raise ValueError(f"Invalid hardware switch to '{hardware_type}':\n{e}") from e
+            raise ValueError(
+                f"Invalid hardware switch to '{hardware_type}':\n{e}"
+            ) from e
 
         self.save()
         return self.model
 
     # ---- Helpers ----
     @staticmethod
-    def _build_hw_section(hw: HardwareType, opts: Dict[str, Any]) -> Dict[str, Any]:
+    def _build_hw_section(hw: HardwareType, opts: dict[str, Any]) -> dict[str, Any]:
         """
         Convert kwargs to the right model (so you get validation errors if wrong).
         """
         # Build the mapping from the single HARDWARE_KEYS source to the corresponding classes
-        model_classes = (NoCCConfig, SNPConfig, ESConfig, SEVConfig, TDXConfig, SGXConfig)
+        model_classes = (
+            NoCCConfig,
+            SNPConfig,
+            ESConfig,
+            SEVConfig,
+            TDXConfig,
+            SGXConfig,
+        )
         model_map = dict(zip(HARDWARE_KEYS, model_classes))
         model_cls = model_map[hw]
         # Allow empty for types that currently have no fields

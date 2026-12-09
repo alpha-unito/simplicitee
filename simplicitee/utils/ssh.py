@@ -1,11 +1,23 @@
-import os
 import asyncio
+import logging
+import os
 import subprocess
 
 from simplicitee import *
+from simplicitee.utils import get_logger
 from simplicitee.utils.configuration_file import *
 
-def create_ssh_command(ssh_config_path, ssh_config_host, command, vm_user_ip=(None, None), test=False, control_path="/tmp/ssh-%C"):
+log = get_logger("simplicitee", level=logging.INFO)
+
+
+def create_ssh_command(
+    ssh_config_path,
+    ssh_config_host,
+    command,
+    vm_user_ip=(None, None),
+    test=False,
+    control_path="/tmp/ssh-%C",
+):
     """
     Build the SSH command list used to spawn a subprocess to execute a remote command.
 
@@ -30,19 +42,22 @@ def create_ssh_command(ssh_config_path, ssh_config_host, command, vm_user_ip=(No
     """
     ssh_base = [
         "ssh",
-        "-F", ssh_config_path,
+        "-F",
+        ssh_config_path,
         # # try to reuse an existing connection
-        "-o", "ControlMaster=auto",
-        "-o", f"ControlPath={control_path}",
-        "-o", "ControlPersist=60",
+        "-o",
+        "ControlMaster=auto",
+        "-o",
+        f"ControlPath={control_path}",
+        "-o",
+        "ControlPersist=60",
     ]
     if test:
-        ssh_base.extend([
-            "-o", "StrictHostKeyChecking=no",
-            "-o", "UserKnownHostsFile=/dev/null"
-        ])
+        ssh_base.extend(
+            ["-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null"]
+        )
     else:
-         ssh_base.extend(["-o", "StrictHostKeyChecking=accept-new"])
+        ssh_base.extend(["-o", "StrictHostKeyChecking=accept-new"])
 
     # if vm_user_ip is empty, do not add jump host
     if vm_user_ip[0] is None or vm_user_ip[1] is None:
@@ -54,10 +69,20 @@ def create_ssh_command(ssh_config_path, ssh_config_host, command, vm_user_ip=(No
     ssh_command = ssh_base + list(command)
     return ssh_command
 
-def create_copy_remote_command(ssh_config_path, ssh_config_host, local_path, remote_path, copy_tool="scp", vm_user_ip=(None, None), test=False, fetch=False):
+
+def create_copy_remote_command(
+    ssh_config_path,
+    ssh_config_host,
+    local_path,
+    remote_path,
+    copy_tool="scp",
+    vm_user_ip=(None, None),
+    test=False,
+    fetch=False,
+):
     """
     Build a local copy command that transfers `local_path` to `remote_path` on the target
-    machine using either `scp` or `rsync` and re-uses the SSH config and jump behavior
+    machine using either `scp` or `rsync` and reuses the SSH config and jump behavior
     used by `create_ssh_command()`.
 
     The returned value is a list of tokens suitable for passing to `execute_command()`
@@ -89,7 +114,9 @@ def create_copy_remote_command(ssh_config_path, ssh_config_host, local_path, rem
     def _ssh_opts_list():
         opts = ["-F", ssh_config_path]
         if test:
-            opts.extend(["-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null"])
+            opts.extend(
+                ["-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null"]
+            )
         else:
             opts.extend(["-o", "StrictHostKeyChecking=accept-new"])
         return opts
@@ -126,7 +153,9 @@ def create_copy_remote_command(ssh_config_path, ssh_config_host, local_path, rem
         cmd = ["scp"]
         cmd.extend(["-F", ssh_config_path])
         if test:
-            cmd.extend(["-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null"])
+            cmd.extend(
+                ["-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null"]
+            )
         else:
             cmd.extend(["-o", "StrictHostKeyChecking=accept-new"])
         # Add ProxyJump if targeting a VM via the ssh_config_host
@@ -137,9 +166,10 @@ def create_copy_remote_command(ssh_config_path, ssh_config_host, local_path, rem
         try:
             if os.path.isdir(local_path):
                 cmd.append("-r")
-        except Exception:
-            # If we can't stat the path, don't fail here; user may be copying from stdin or similar.
-            pass
+        except OSError:
+            log.warning(
+                f"Could not check whether local path is a directory: {local_path}"
+            )
 
         if fetch:
             # swap local and target for fetch
@@ -150,6 +180,7 @@ def create_copy_remote_command(ssh_config_path, ssh_config_host, local_path, rem
 
     else:
         raise ValueError(f"Unsupported copy tool: {copy_tool}. Supported: scp, rsync")
+
 
 def execute_command(ssh_command, stdin=False):
     """
@@ -172,15 +203,16 @@ def execute_command(ssh_command, stdin=False):
             *ssh_command,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.DEVNULL
+            stderr=asyncio.subprocess.DEVNULL,
         )
     else:
         return asyncio.create_subprocess_exec(
             *ssh_command,
             stdin=None,
             stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
+            stderr=asyncio.subprocess.PIPE,
         )
+
 
 def decode_ssh_returncode(ssh_command, returncode):
     """
@@ -204,7 +236,15 @@ def decode_ssh_returncode(ssh_command, returncode):
         return returncode
 
 
-def decode_output(stdout, stderr, returncode, logger=None, success_msg=None, failure_default_msg=None, decode_errs=True):
+def decode_output(
+    stdout,
+    stderr,
+    returncode,
+    logger=None,
+    success_msg=None,
+    failure_default_msg=None,
+    decode_errs=True,
+):
     """
     Decode stdout/stderr bytes into a human-friendly string and pair with exit code.
 
@@ -266,18 +306,13 @@ def execute_local_command(command, logger=None, check=True, capture_output=True)
     """
     if isinstance(command, str):
         result = subprocess.run(
-            command,
-            shell=True,
-            capture_output=capture_output,
-            text=False
+            command, shell=True, capture_output=capture_output, check=False, text=False
         )
     else:
         result = subprocess.run(
-            command,
-            capture_output=capture_output,
-            text=False
+            command, capture_output=capture_output, check=False, text=False
         )
-    
+
     if logger and capture_output:
         if result.returncode == 0:
             if result.stdout:
@@ -297,15 +332,12 @@ def execute_local_command(command, logger=None, check=True, capture_output=True)
                     logger.error(f"STDERR: {result.stderr.decode()}")
                 except UnicodeDecodeError:
                     logger.error(f"STDERR: <binary output: {len(result.stderr)} bytes>")
-    
+
     if check and result.returncode != 0:
         raise subprocess.CalledProcessError(
-            result.returncode,
-            command,
-            output=result.stdout,
-            stderr=result.stderr
+            result.returncode, command, output=result.stdout, stderr=result.stderr
         )
-    
+
     return result
 
 

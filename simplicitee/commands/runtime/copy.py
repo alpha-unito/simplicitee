@@ -1,14 +1,27 @@
-import os
 import logging
-from simplicitee.utils.ssh import create_copy_remote_command, execute_command, decode_output, decode_ssh_returncode
-from simplicitee.utils.configuration_file import ConfigManager
-from simplicitee import SIMPLICITEE_STEPS_FOLDER, SIMPLICITEE_STEP_CONF_FILENAME
+import os
+
+from simplicitee import SIMPLICITEE_STEP_CONF_FILENAME, SIMPLICITEE_STEPS_FOLDER
 from simplicitee.utils import get_logger
+from simplicitee.utils.configuration_file import ConfigManager
+from simplicitee.utils.ssh import (
+    create_copy_remote_command,
+    decode_output,
+    decode_ssh_returncode,
+    execute_command,
+)
 
-log = get_logger('simplicitee', level=logging.INFO)
+log = get_logger("simplicitee", level=logging.INFO)
 
 
-def _build_scp_command(local_file, remote_file, target_user_ip, recursive=False, ssh_config=None, control_path=None):
+def _build_scp_command(
+    local_file,
+    remote_file,
+    target_user_ip,
+    recursive=False,
+    ssh_config=None,
+    control_path=None,
+):
     user, ip = target_user_ip
     scp_cmd = []
     if ssh_config:
@@ -23,7 +36,14 @@ def _build_scp_command(local_file, remote_file, target_user_ip, recursive=False,
     return " ".join(scp_cmd)
 
 
-def _build_rsync_command(local_file, remote_file, target_user_ip, recursive=False, ssh_config=None, control_path=None):
+def _build_rsync_command(
+    local_file,
+    remote_file,
+    target_user_ip,
+    recursive=False,
+    ssh_config=None,
+    control_path=None,
+):
     user, ip = target_user_ip
     rsync_cmd = ["rsync", "-avz"]
     if recursive and os.path.isdir(local_file):
@@ -34,7 +54,7 @@ def _build_rsync_command(local_file, remote_file, target_user_ip, recursive=Fals
     if control_path:
         ssh_opts.append(f"-o ControlPath={control_path}")
     if ssh_opts:
-        ssh_opts_str = ' '.join(ssh_opts)
+        ssh_opts_str = " ".join(ssh_opts)
         rsync_cmd.extend(["-e", f"ssh {ssh_opts_str}"])
     rsync_cmd.extend([local_file, f"{user}@{ip}:{remote_file}"])
     return " ".join(rsync_cmd)
@@ -60,23 +80,26 @@ async def copy(step_name, local_file, remote_file, tool="scp", fetch=False):
     mgr = ConfigManager(conf_file_path)
     cfg = mgr.load()
 
-    ssh_config_path = getattr(cfg.remote_config, 'ssh_config_path', None)
-    remote_host = getattr(cfg.remote_config, 'ssh_hostname', None)
-    vm_ip = getattr(cfg.runtime, 'ip_address', None)
-    vm_username = getattr(cfg.vm, 'username', None)
-
+    ssh_config_path = getattr(cfg.remote_config, "ssh_config_path", None)
+    remote_host = getattr(cfg.remote_config, "ssh_hostname", None)
+    vm_ip = getattr(cfg.runtime, "ip_address", None)
+    vm_username = getattr(cfg.vm, "username", None)
     target_user_ip = (vm_username, vm_ip)
 
-    # determine if local is a directory (then recursive flag)
-    recursive = os.path.isdir(local_file)
-
-    control_path = f"/tmp/ssh-{step_name}"
-
-    if tool not in ('scp', 'rsync'):
+    if tool not in ("scp", "rsync"):
         raise ValueError("Unsupported tool; expected 'scp' or 'rsync'")
 
     # Build a local copy command that will transfer `local_file` to `remote_file`
-    copy_cmd = create_copy_remote_command(ssh_config_path, remote_host, local_file, remote_file, copy_tool=tool, vm_user_ip=target_user_ip, test=True, fetch=fetch)
+    copy_cmd = create_copy_remote_command(
+        ssh_config_path,
+        remote_host,
+        local_file,
+        remote_file,
+        copy_tool=tool,
+        vm_user_ip=target_user_ip,
+        test=True,
+        fetch=fetch,
+    )
 
     # Execute locally (this runs scp/rsync from the host to the target) using async subprocess
     process = await execute_command(copy_cmd, stdin=False)
@@ -86,6 +109,12 @@ async def copy(step_name, local_file, remote_file, tool="scp", fetch=False):
     else:
         returncode = process.returncode
 
-    out = decode_output(stdout, stderr, returncode, logger=log, success_msg="File copied successfully.", failure_default_msg="Unknown error during copy.")
+    out = decode_output(
+        stdout,
+        stderr,
+        returncode,
+        logger=log,
+        success_msg="File copied successfully.",
+        failure_default_msg="Unknown error during copy.",
+    )
     return out
-    
