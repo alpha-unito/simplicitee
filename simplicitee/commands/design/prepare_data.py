@@ -2,8 +2,7 @@ import logging
 import os
 import subprocess
 import tempfile
-
-import toml
+import tomllib
 
 from simplicitee import *
 from simplicitee.utils import get_logger
@@ -143,8 +142,8 @@ def prepare_data(step_name, data_file):
     # Load the TOML file with disk specifications
     log.info(f"Loading disk specifications from: {data_file}")
     try:
-        with open(data_file) as f:
-            data_config = toml.load(f)
+        with open(data_file, mode="rb") as f:
+            data_config = tomllib.load(f)
 
         if "disks" not in data_config:
             log.error("TOML file must contain a 'disks' array")
@@ -156,7 +155,7 @@ def prepare_data(step_name, data_file):
             return 1
 
         log.info(f"Found {len(disks_spec)} disk(s) in the specifications file")
-    except (OSError, KeyError, toml.TomlDecodeError) as e:
+    except (OSError, KeyError, tomllib.TOMLDecodeError) as e:
         log.error(f"Failed to load disk specifications: {e}")
         return 1
 

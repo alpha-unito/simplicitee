@@ -21,10 +21,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Literal, get_args
 
+import tomlkit
 from pydantic import BaseModel, ValidationError, model_validator
-from tomlkit import document as toml_document
-from tomlkit import dumps as toml_dumps
-from tomlkit import parse as toml_parse
 
 # ---------- Schema ----------
 
@@ -146,7 +144,7 @@ class ConfigManager:
             raise FileNotFoundError(f"Config file not found: {self.path}")
 
         text = self.path.read_text(encoding="utf-8")
-        data = toml_parse(text)  # TOML document -> tomlkit table
+        data = tomlkit.parse(text)  # TOML document -> tomlkit table
         try:
             self.model = Config.model_validate(dict(data))
         except ValidationError as e:
@@ -158,10 +156,10 @@ class ConfigManager:
             raise RuntimeError("No configuration loaded to save.")
         # serialize via pydantic then dump with tomlkit
         data = self.model.model_dump(exclude_none=True)
-        doc = toml_document()
+        doc = tomlkit.document()
         for key, value in data.items():
             doc.add(key, value)
-        self.path.write_text(toml_dumps(doc), encoding="utf-8")
+        self.path.write_text(tomlkit.dumps(doc), encoding="utf-8")
 
     def create(
         self,
