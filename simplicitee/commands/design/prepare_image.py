@@ -1,15 +1,17 @@
+import logging
+import os
 import subprocess
 import tempfile
-import os
 import threading
 import time
-import logging
 from shutil import copy2
 
 from simplicitee import *
-from simplicitee.utils.configuration_file import *
 from simplicitee.utils import get_logger
-log = get_logger('simplicitee', level=logging.INFO)
+from simplicitee.utils.configuration_file import *
+
+log = get_logger("simplicitee", level=logging.INFO)
+
 
 def create_seed_iso(user_data, meta_data, iso_path):
     """
@@ -26,21 +28,27 @@ def create_seed_iso(user_data, meta_data, iso_path):
 
         copy2(user_data, user_path)
         copy2(meta_data, meta_path)
-        mkisofs_cmd = "genisoimage" if os.name == 'posix' else "mkisofs"
-        subprocess.run([
-            mkisofs_cmd,
-            "-output", iso_path,
-            "-volid", "cidata",
-            "-joliet",
-            "-rock",
-            tempdir
-        ], check=True)
+        mkisofs_cmd = "genisoimage" if os.name == "posix" else "mkisofs"
+        subprocess.run(
+            [
+                mkisofs_cmd,
+                "-output",
+                iso_path,
+                "-volid",
+                "cidata",
+                "-joliet",
+                "-rock",
+                tempdir,
+            ],
+            check=True,
+        )
+
 
 def tail_cloud_init(log_path):
     """
     Continuously read the log file and print lines containing 'cloud-init'.
     """
-    with open(log_path, "r") as f:
+    with open(log_path) as f:
         f.seek(0, os.SEEK_END)  # Go to the end of file
         while True:
             line = f.readline()
@@ -49,6 +57,7 @@ def tail_cloud_init(log_path):
                     log.info(f"[cloud-init] {line.strip()}")
             else:
                 time.sleep(0.5)
+
 
 def run_vm_and_wait(qcow2_image, seed_iso, ncpu, memory):
     """
@@ -61,26 +70,35 @@ def run_vm_and_wait(qcow2_image, seed_iso, ncpu, memory):
     Returns:
         str: Path to the log file containing the VM output.
     """
-    log_file = tempfile.NamedTemporaryFile(delete=False, suffix=".log")
-    log_path = log_file.name
-    log_file.close()
+    with tempfile.NamedTemporaryFile(delete=False, suffix=".log") as log_file:
+        log_path = log_file.name
 
     cmd = [
         "qemu-system-x86_64",
         # "-enable-kvm",
-        "-m", str(memory),
-        "-smp", str(ncpu),
-        "-hda", qcow2_image,
-        "-cdrom", seed_iso,
-        "-netdev", "user,id=net0,hostfwd=tcp::2222-:22",
-        "-device", "virtio-net-pci,netdev=net0",
+        "-m",
+        str(memory),
+        "-smp",
+        str(ncpu),
+        "-hda",
+        qcow2_image,
+        "-cdrom",
+        seed_iso,
+        "-netdev",
+        "user,id=net0,hostfwd=tcp::2222-:22",
+        "-device",
+        "virtio-net-pci,netdev=net0",
         "-nographic",
     ]
 
-    log.info(f"Launching VM... Full logs will be saved to {log_path}. Here will be shown only cloud-init output.")
+    log.info(
+        f"Launching VM... Full logs will be saved to {log_path}. Here will be shown only cloud-init output."
+    )
 
     # Start tailing cloud-init lines in a background thread
-    tail_thread = threading.Thread(target=tail_cloud_init, args=(log_path,), daemon=True)
+    tail_thread = threading.Thread(
+        target=tail_cloud_init, args=(log_path,), daemon=True
+    )
     tail_thread.start()
 
     with open(log_path, "wb") as out_f:
@@ -101,7 +119,17 @@ def run_vm_and_wait(qcow2_image, seed_iso, ncpu, memory):
 
     return log_path
 
-def prepare_image(step_name, ncpu, memory, hostname, username, ssh_key, password=None, proceed_prompt=True):
+
+def prepare_image(
+    step_name,
+    ncpu,
+    memory,
+    hostname,
+    username,
+    ssh_key,
+    password=None,
+    proceed_prompt=True,
+):
     """
     Prepare a cloud-init image and launch a VM.
 
@@ -120,11 +148,15 @@ def prepare_image(step_name, ncpu, memory, hostname, username, ssh_key, password
     meta_data = os.path.join(step_folder_path, "meta-data")
 
     # Ask confirm to continue remembering that user_data can be modified
-    log.info(f"Preparing cloud-init image in step '{step_name}' with image at '{image}'")
+    log.info(
+        f"Preparing cloud-init image in step '{step_name}' with image at '{image}'"
+    )
     if proceed_prompt:
-        log.info(f"Make sure to review and modify {user_data} file if needed before proceeding.")
+        log.info(
+            f"Make sure to review and modify {user_data} file if needed before proceeding."
+        )
         proceed = input("Do you want to continue? (y/n): ").strip().lower()
-        if proceed != 'y':
+        if proceed != "y":
             log.info("Operation cancelled by user.")
             return
 
@@ -151,7 +183,7 @@ def prepare_image(step_name, ncpu, memory, hostname, username, ssh_key, password
         if not os.path.exists(expanded):
             log.error(f"SSH key file not found at {expanded}")
             return
-        with open(expanded, "r") as f:
+        with open(expanded) as f:
             key_val = f.read().strip()
             if key_val:
                 ssh_keys.append(key_val)
@@ -163,16 +195,18 @@ def prepare_image(step_name, ncpu, memory, hostname, username, ssh_key, password
     ssh_key_value = "\n      - ".join(ssh_keys)
 
     # Update user-data with provided parameters
-    with open(user_data, "r") as f:
+    with open(user_data) as f:
         user_data_content = f.read()
     # Check if password is defined
-    log.info(f"Preparing user-data with hostname={hostname}, username={username}, ssh_key(s) provided, password={'set' if password else 'not set'}")
+    log.info(
+        f"Preparing user-data with hostname={hostname}, username={username}, ssh_key(s) provided, password={'set' if password else 'not set'}"
+    )
     if password:
         user_data_content = user_data_content.replace("__BOOL_PASSWORD__", "false")
         user_data_content = user_data_content.replace("__PASSWORD__", password)
     else:
         user_data_content = user_data_content.replace("__BOOL_PASSWORD__", "true")
-        user_data_content = user_data_content.replace("__PASSWORD__", "\"\"")
+        user_data_content = user_data_content.replace("__PASSWORD__", '""')
     user_data_content = user_data_content.replace("__HOSTNAME__", hostname)
     user_data_content = user_data_content.replace("__USERNAME__", username)
     user_data_content = user_data_content.replace("__SSH_KEY__", ssh_key_value)
@@ -193,5 +227,5 @@ def prepare_image(step_name, ncpu, memory, hostname, username, ssh_key, password
     log.info(f"Updating the VM username in config file to '{username}'")
     config_file_path = os.path.join(step_folder_path, SIMPLICITEE_STEP_CONF_FILENAME)
     mgr = ConfigManager(config_file_path)
-    cfg = mgr.load()
-    cfg = mgr.update("vm.username", username)
+    mgr.load()
+    mgr.update("vm.username", username)

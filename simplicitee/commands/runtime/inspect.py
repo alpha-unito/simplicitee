@@ -1,12 +1,13 @@
 import logging
 import os
 
+from simplicitee import *
 from simplicitee.commands.runtime.exec import execute_on_vm
 from simplicitee.utils import get_logger
 from simplicitee.utils.configuration_file import ConfigManager
-from simplicitee import *
 
-log = get_logger('simplicitee', level=logging.INFO)
+log = get_logger("simplicitee", level=logging.INFO)
+
 
 async def inspect_vm(step_name, quiet=True):
     if quiet:
@@ -16,7 +17,7 @@ async def inspect_vm(step_name, quiet=True):
     if not os.path.exists(step_folder_path):
         log.error(f"Step folder does not exist: {step_folder_path}")
         return
-    
+
     # load the configuration file
     conf_file_path = os.path.join(step_folder_path, SIMPLICITEE_STEP_CONF_FILENAME)
     mgr = ConfigManager(conf_file_path)
@@ -37,7 +38,9 @@ async def inspect_vm(step_name, quiet=True):
 
     # memory in MB
     log.info("Inspecting VM memory in MB")
-    meminfo, returncode = await execute_on_vm(step_name, ["awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo"], test=True)
+    meminfo, returncode = await execute_on_vm(
+        step_name, ["awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo"], test=True
+    )
     if returncode != 0:
         log.error("Failed to inspect the VM memory.")
         return meminfo, returncode
@@ -48,15 +51,15 @@ async def inspect_vm(step_name, quiet=True):
 
     # collect mount points from config (if present) and ensure root is included
     mount_points = set()
-    mount_points.add('/')
-    if getattr(cfg, 'disks', None):
+    mount_points.add("/")
+    if getattr(cfg, "disks", None):
         for d in cfg.disks:
             # DiskEntry uses `mount_point` attribute
             try:
                 mp = d.mount_point
-            except Exception:
+            except AttributeError:
                 # be defensive in case cfg.disks entries are plain dicts
-                mp = d.get('mount_point') if isinstance(d, dict) else None
+                mp = d.get("mount_point") if isinstance(d, dict) else None
             if mp:
                 mount_points.add(mp)
 
@@ -65,14 +68,18 @@ async def inspect_vm(step_name, quiet=True):
         cmd = f"df --block-size=1K {mp} | awk 'NR==2 {{print $2}}'"
         out, returncode = await execute_on_vm(step_name, [cmd], test=True)
         if returncode != 0:
-            log.error(f"Failed to inspect disk size for mount point '{mp}'. Setting size to 0.")
+            log.error(
+                f"Failed to inspect disk size for mount point '{mp}'. Setting size to 0."
+            )
             disks_map[mp] = 0
             continue
 
         try:
             size_kb = int(out.strip())
-        except Exception:
-            log.error(f"Unexpected output while parsing disk size for '{mp}': {out!r}. Setting size to 0.")
+        except ValueError:
+            log.error(
+                f"Unexpected output while parsing disk size for '{mp}': {out!r}. Setting size to 0."
+            )
             size_kb = 0
         disks_map[mp] = size_kb
 

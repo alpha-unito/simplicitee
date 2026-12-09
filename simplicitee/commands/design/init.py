@@ -1,14 +1,24 @@
+import logging
 import os
 from datetime import datetime
 from shutil import copy2, rmtree
-import logging
 
 from simplicitee import *
-from simplicitee.utils.configuration_file import *
 from simplicitee.utils import get_logger
-log = get_logger('simplicitee', level=logging.INFO)
+from simplicitee.utils.configuration_file import *
 
-def init(ssh_config_path, host_name, home_folder, hardware_type, hypervisor="/usr/bin/qemu-system-x86_64", step_name="", hardware_opts={}):
+log = get_logger("simplicitee", level=logging.INFO)
+
+
+def init(
+    ssh_config_path,
+    host_name,
+    home_folder,
+    hardware_type,
+    hypervisor="/usr/bin/qemu-system-x86_64",
+    step_name="",
+    hardware_opts=None,
+):
     """
     Initialize a new configuration file in the SIMPLICITEE_STEPS_FOLDER.
 
@@ -31,7 +41,7 @@ def init(ssh_config_path, host_name, home_folder, hardware_type, hypervisor="/us
     else:
         folder_name = timestamp
     step_folder_path = os.path.join(SIMPLICITEE_STEPS_FOLDER, folder_name)
-    
+
     # if the folder already exists, log an error and return
     if os.path.exists(step_folder_path):
         log.error(f"Folder already exists: {step_folder_path}")
@@ -45,17 +55,18 @@ def init(ssh_config_path, host_name, home_folder, hardware_type, hypervisor="/us
         # Create a new config
         log.info(f"Creating configuration file: {file_path}")
         mgr = ConfigManager(file_path)
-        cfg = mgr.populate_empty(hardware_type)
-        cfg = mgr.update("remote_config.ssh_config_path", ssh_config_path)
-        cfg = mgr.update("remote_config.ssh_hostname", host_name)
-        cfg = mgr.update("remote_config.remote_home", home_folder)
-        cfg = mgr.update("remote_config.remote_hypervisor", hypervisor)
-        cfg = mgr.update("attestation.kbs_url", "https://127.0.0.1:4433")
-        cfg = mgr.update("attestation.kbs_client", SIMPLICITEE_KBS_CLIENT)
-        cfg = mgr.update("attestation.kbs_admin_key", SIMPLICITEE_AUTH_PRIVATE_KEY)
-        cfg = mgr.update("attestation.kbs_cert_file", SIMPLICITEE_KBS_CERT)
+        mgr.populate_empty(hardware_type)
+        mgr.update("remote_config.ssh_config_path", ssh_config_path)
+        mgr.update("remote_config.ssh_hostname", host_name)
+        mgr.update("remote_config.remote_home", home_folder)
+        mgr.update("remote_config.remote_hypervisor", hypervisor)
+        mgr.update("attestation.kbs_url", "https://127.0.0.1:4433")
+        mgr.update("attestation.kbs_client", SIMPLICITEE_KBS_CLIENT)
+        mgr.update("attestation.kbs_admin_key", SIMPLICITEE_AUTH_PRIVATE_KEY)
+        mgr.update("attestation.kbs_cert_file", SIMPLICITEE_KBS_CERT)
         # Always pass hardware_opts to set_hardware_type
-        cfg = mgr.set_hardware_type(hardware_type, **hardware_opts)
+        hardware_opts = hardware_opts or {}
+        mgr.set_hardware_type(hardware_type, **hardware_opts)
 
         # based on hardware_type copy the right image in the step folder
         if hardware_type == "nocc":
@@ -63,16 +74,24 @@ def init(ssh_config_path, host_name, home_folder, hardware_type, hypervisor="/us
             path_image = os.path.join(SIMPLICITEE_NOCC_FOLDER, SIMPLICITEE_IMAGE_NAME)
             copy2(path_image, step_folder_path)
             log.info(f"Copying OVMF files to {step_folder_path}")
-            path_ovmf_code = os.path.join(SIMPLICITEE_NOCC_FOLDER, SIMPLICITEE_OVMF_NAME)
+            path_ovmf_code = os.path.join(
+                SIMPLICITEE_NOCC_FOLDER, SIMPLICITEE_OVMF_NAME
+            )
             copy2(path_ovmf_code, step_folder_path)
             log.info(f"Copying direct kernel and initrd to {step_folder_path}")
-            path_kernel = os.path.join(SIMPLICITEE_NOCC_FOLDER, SIMPLICITEE_DIRECT_KERNEL)
+            path_kernel = os.path.join(
+                SIMPLICITEE_NOCC_FOLDER, SIMPLICITEE_DIRECT_KERNEL
+            )
             copy2(path_kernel, step_folder_path)
-            path_initrd = os.path.join(SIMPLICITEE_NOCC_FOLDER, SIMPLICITEE_DIRECT_INITRD)
+            path_initrd = os.path.join(
+                SIMPLICITEE_NOCC_FOLDER, SIMPLICITEE_DIRECT_INITRD
+            )
             copy2(path_initrd, step_folder_path)
         elif hardware_type == "snp":
             if not hardware_opts.get("cpu_family"):
-                log.error("For SNP hardware type, 'cpu_family' must be provided in hardware_opts.")
+                log.error(
+                    "For SNP hardware type, 'cpu_family' must be provided in hardware_opts."
+                )
                 return timestamp
             log.info(f"Copying SNP image to {step_folder_path}")
             path_image = os.path.join(SIMPLICITEE_SNP_FOLDER, SIMPLICITEE_IMAGE_NAME)
@@ -81,9 +100,13 @@ def init(ssh_config_path, host_name, home_folder, hardware_type, hypervisor="/us
             path_ovmf_code = os.path.join(SIMPLICITEE_SNP_FOLDER, SIMPLICITEE_OVMF_NAME)
             copy2(path_ovmf_code, step_folder_path)
             log.info(f"Copying direct kernel and initrd to {step_folder_path}")
-            path_kernel = os.path.join(SIMPLICITEE_SNP_FOLDER, SIMPLICITEE_DIRECT_KERNEL)
+            path_kernel = os.path.join(
+                SIMPLICITEE_SNP_FOLDER, SIMPLICITEE_DIRECT_KERNEL
+            )
             copy2(path_kernel, step_folder_path)
-            path_initrd = os.path.join(SIMPLICITEE_SNP_FOLDER, SIMPLICITEE_DIRECT_INITRD)
+            path_initrd = os.path.join(
+                SIMPLICITEE_SNP_FOLDER, SIMPLICITEE_DIRECT_INITRD
+            )
             copy2(path_initrd, step_folder_path)
         elif hardware_type == "tdx":
             if "cid" not in hardware_opts:
@@ -95,9 +118,13 @@ def init(ssh_config_path, host_name, home_folder, hardware_type, hypervisor="/us
             path_ovmf_code = os.path.join(SIMPLICITEE_TDX_FOLDER, SIMPLICITEE_OVMF_NAME)
             copy2(path_ovmf_code, step_folder_path)
             log.info(f"Copying direct kernel and initrd to {step_folder_path}")
-            path_kernel = os.path.join(SIMPLICITEE_TDX_FOLDER, SIMPLICITEE_DIRECT_KERNEL)
+            path_kernel = os.path.join(
+                SIMPLICITEE_TDX_FOLDER, SIMPLICITEE_DIRECT_KERNEL
+            )
             copy2(path_kernel, step_folder_path)
-            path_initrd = os.path.join(SIMPLICITEE_TDX_FOLDER, SIMPLICITEE_DIRECT_INITRD)
+            path_initrd = os.path.join(
+                SIMPLICITEE_TDX_FOLDER, SIMPLICITEE_DIRECT_INITRD
+            )
             copy2(path_initrd, step_folder_path)
         else:
             log.error(f"Unknown hardware type '{hardware_type}'. No image copied.")
@@ -114,7 +141,7 @@ def init(ssh_config_path, host_name, home_folder, hardware_type, hypervisor="/us
 
         log.info(f"Configuration initialized in {file_path}")
         return timestamp
-    except Exception as e:
+    except OSError as e:
         log.error(f"Error initializing the step, cleaning the step folder: {e}")
         if os.path.exists(step_folder_path):
             rmtree(step_folder_path)

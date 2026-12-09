@@ -1,16 +1,14 @@
+import json
 import logging
 import os
-import json
-import subprocess
 import tempfile
-import shutil
 
 from simplicitee import *
-from simplicitee.utils.configuration_file import *
 from simplicitee.utils import get_logger
+from simplicitee.utils.configuration_file import *
 from simplicitee.utils.ssh import execute_local_command
 
-log = get_logger('simplicitee', level=logging.INFO)
+log = get_logger("simplicitee", level=logging.INFO)
 
 
 def run_root(cmd, logger=None, **kwargs):
@@ -19,6 +17,7 @@ def run_root(cmd, logger=None, **kwargs):
         cmd = ["sudo"] + cmd
     return execute_local_command(cmd, logger=logger, **kwargs)
 
+
 def chmod_root(path: str, mode: int, logger=None):
     """
     Change permissions on `path` using root privileges.
@@ -26,7 +25,10 @@ def chmod_root(path: str, mode: int, logger=None):
     perm_str = oct(mode)[2:]  # 0o644 -> "644"
     run_root(["chmod", perm_str, path], logger=logger)
 
-def write_root_file(target_path: str, content: str, logger=None, mode: int | None = None):
+
+def write_root_file(
+    target_path: str, content: str, logger=None, mode: int | None = None
+):
     """
     Write `content` to `target_path` on a (possibly root-owned) filesystem.
 
@@ -62,27 +64,28 @@ def write_root_file(target_path: str, content: str, logger=None, mode: int | Non
         if os.path.exists(tmp_path):
             os.remove(tmp_path)
 
+
 class EncryptionCleanup:
     """Context manager for cleanup operations during disk encryption."""
-    
+
     def __init__(self, nbd_src, nbd_dst, src_mnt, dst_mnt, logger):
         self.nbd_src = nbd_src
         self.nbd_dst = nbd_dst
         self.src_mnt = src_mnt
         self.dst_mnt = dst_mnt
         self.logger = logger
-    
+
     def __enter__(self):
         return self
-    
+
     def __exit__(self, exc_type, exc_val, exc_tb):
         self.logger.info("Cleanup: unmounting filesystems and detaching NBD devices...")
-        
+
         # Unmount source
         self._safe_umount(f"{self.src_mnt}/boot/efi")
         self._safe_umount(f"{self.src_mnt}/boot")
         self._safe_umount(self.src_mnt)
-        
+
         # Unmount destination
         self._safe_umount(f"{self.dst_mnt}/boot/efi")
         self._safe_umount(f"{self.dst_mnt}/dev")
@@ -90,55 +93,77 @@ class EncryptionCleanup:
         self._safe_umount(f"{self.dst_mnt}/sys")
         self._safe_umount(f"{self.dst_mnt}/run/systemd/resolve")
         self._safe_umount(self.dst_mnt)
-        
+
         # Close LUKS
         try:
-            run_root(["cryptsetup", "status", "luksroot"], 
-                                logger=self.logger, check=False, capture_output=True)
-            run_root(["cryptsetup", "luksClose", "luksroot"], 
-                                logger=self.logger, check=False, capture_output=True)
-        except Exception:
-            pass
-        
+            run_root(
+                ["cryptsetup", "status", "luksroot"],
+                logger=self.logger,
+                check=False,
+                capture_output=True,
+            )
+            run_root(
+                ["cryptsetup", "luksClose", "luksroot"],
+                logger=self.logger,
+                check=False,
+                capture_output=True,
+            )
+        except OSError as e:
+            self.logger.warning(f"Cleanup: failed to close LUKS 'luksroot': {e}")
+
         # Detach NBD
         self._safe_nbd_detach(self.nbd_src)
         self._safe_nbd_detach(self.nbd_dst)
-        
+
         # Remove mount directories
         for mnt_dir in [self.src_mnt, self.dst_mnt]:
             try:
                 if os.path.exists(mnt_dir):
-                    result = run_root(["mountpoint", "-q", mnt_dir], 
-                                                  check=False, capture_output=True)
+                    result = run_root(
+                        ["mountpoint", "-q", mnt_dir], check=False, capture_output=True
+                    )
                     if result.returncode != 0:  # Not a mountpoint
                         os.rmdir(mnt_dir)
-            except Exception:
-                pass
-    
+            except OSError as e:
+                self.logger.warning(
+                    f"Cleanup: failed to remove mount directory {mnt_dir}: {e}"
+                )
+
     def _safe_umount(self, path):
         """Safely unmount a path if it's mounted."""
         try:
-            result = run_root(["mountpoint", "-q", path], 
-                                         check=False, capture_output=True)
+            result = run_root(
+                ["mountpoint", "-q", path], check=False, capture_output=True
+            )
             if result.returncode == 0:  # Is mounted
-                run_root(["umount", "-R", path], 
-                                    logger=self.logger, check=False, capture_output=True)
-        except Exception:
-            pass
-    
+                run_root(
+                    ["umount", "-R", path],
+                    logger=self.logger,
+                    check=False,
+                    capture_output=True,
+                )
+        except OSError as e:
+            self.logger.warning(f"Cleanup: failed to unmount {path}: {e}")
+
     def _safe_nbd_detach(self, nbd_device):
         """Safely detach an NBD device."""
         try:
-            run_root(["qemu-nbd", "-d", nbd_device], 
-                                logger=self.logger, check=False, capture_output=True)
-        except Exception:
-            pass
+            run_root(
+                ["qemu-nbd", "-d", nbd_device],
+                logger=self.logger,
+                check=False,
+                capture_output=True,
+            )
+        except OSError as e:
+            self.logger.warning(
+                f"Cleanup: failed to detach NBD device {nbd_device}: {e}"
+            )
 
 
 def encrypt_image(step_name, integrity=False):
     """
     Encrypt a VM image using LUKS full-disk encryption.
-    
+
     This function implements the same logic as try_fde.sh:
     1. Attach source image read-only and identify partitions
     2. Create destination encrypted qcow2 with ESP + LUKS root
@@ -148,12 +173,14 @@ def encrypt_image(step_name, integrity=False):
     6. Configure crypttab/fstab and initramfs hooks
     7. Generate new initramfs with AA/CDH for key retrieval
     8. Extract kernel and initramfs artifacts
-    
+
     Args:
         step_name (str): Name of the step/configuration to encrypt
     """
-    log.info(f"Getting the hardware type from the configuration")
-    config_file_path = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name, SIMPLICITEE_STEP_CONF_FILENAME)
+    log.info("Getting the hardware type from the configuration")
+    config_file_path = os.path.join(
+        SIMPLICITEE_STEPS_FOLDER, step_name, SIMPLICITEE_STEP_CONF_FILENAME
+    )
     if not os.path.exists(config_file_path):
         log.error(f"Configuration file does not exist: {config_file_path}")
         return
@@ -166,11 +193,15 @@ def encrypt_image(step_name, integrity=False):
     # Variable bindings from bash script
     SRC_IMG = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name, SIMPLICITEE_IMAGE_NAME)
     if integrity:
-        DEST_IMG = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name, SIMPLICITEE_INTEG_IMAGE_NAME)
+        DEST_IMG = os.path.join(
+            SIMPLICITEE_STEPS_FOLDER, step_name, SIMPLICITEE_INTEG_IMAGE_NAME
+        )
         lk = SIMPLICITEE_ROOT_LUKS_INTEG_KEY
         LUKS_KEY = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name, lk)
     else:
-        DEST_IMG = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name, SIMPLICITEE_ENC_IMAGE_NAME)
+        DEST_IMG = os.path.join(
+            SIMPLICITEE_STEPS_FOLDER, step_name, SIMPLICITEE_ENC_IMAGE_NAME
+        )
         lk = SIMPLICITEE_ROOT_LUKS_KEY
         LUKS_KEY = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name, lk)
 
@@ -180,7 +211,7 @@ def encrypt_image(step_name, integrity=False):
     BASE_MNT = os.path.join(tempfile.gettempdir(), "simplicitee")
     SRC_MNT = os.path.join(BASE_MNT, "src")
     DST_MNT = os.path.join(BASE_MNT, "dst")
-    
+
     # Attestation variables
     kbs_client = cfg.attestation.kbs_client
     auth_private_key = cfg.attestation.kbs_admin_key
@@ -190,13 +221,12 @@ def encrypt_image(step_name, integrity=False):
     if not os.path.exists(SRC_IMG):
         log.error(f"Source image not found: {SRC_IMG}")
         return 1
-    
+
     log.info(f"Starting encryption of {SRC_IMG}")
-    
+
     # Get virtual size of source image
     result = execute_local_command(
-        ["qemu-img", "info", "--output=json", SRC_IMG],
-        logger=log
+        ["qemu-img", "info", "--output=json", SRC_IMG], logger=log
     )
     img_info = json.loads(result.stdout.decode())
     VBYTES = img_info["virtual-size"]
@@ -210,16 +240,27 @@ def encrypt_image(step_name, integrity=False):
         run_root(["qemu-nbd", "-d", NBD_SRC], logger=log, check=False)
         run_root(["qemu-nbd", "-c", NBD_SRC, SRC_IMG], logger=log)
         execute_local_command(["sleep", "2"], logger=log)
-        
+
         # Identify partitions
         result = run_root(["fdisk", "-l", NBD_SRC], logger=log)
         fdisk_output = result.stdout.decode()
-        
+
         # Find root partition (largest non-special partition)
         SRC_ROOT = None
         max_size = 0
-        for line in fdisk_output.split('\n'):
-            if NBD_SRC in line and not any(x in line for x in ['EFI', 'BIOS boot', 'Microsoft', 'extended', 'swap', 'LVM', 'RAID']):
+        for line in fdisk_output.split("\n"):
+            if NBD_SRC in line and not any(
+                x in line
+                for x in [
+                    "EFI",
+                    "BIOS boot",
+                    "Microsoft",
+                    "extended",
+                    "swap",
+                    "LVM",
+                    "RAID",
+                ]
+            ):
                 parts = line.split()
                 if len(parts) >= 5:
                     try:
@@ -229,72 +270,96 @@ def encrypt_image(step_name, integrity=False):
                             SRC_ROOT = parts[0]
                     except (ValueError, IndexError):
                         continue
-        
+
         # Find ESP partition
         SRC_ESP = None
-        for line in fdisk_output.split('\n'):
-            if 'EFI System' in line:
+        for line in fdisk_output.split("\n"):
+            if "EFI System" in line:
                 SRC_ESP = line.split()[0]
                 break
-        
+
         if not SRC_ROOT:
             raise RuntimeError("Could not find source root partition")
-        
+
         log.info(f"Source root partition: {SRC_ROOT}")
         if SRC_ESP:
             log.info(f"Source ESP partition: {SRC_ESP}")
-        
+
         # Mount source
         os.makedirs(SRC_MNT, exist_ok=True)
         run_root(["mount", "-o", "ro", SRC_ROOT, SRC_MNT], logger=log)
-        
+
         if SRC_ESP:
             os.makedirs(f"{SRC_MNT}/boot/efi", exist_ok=True)
-            run_root(["mount", "-o", "ro", SRC_ESP, f"{SRC_MNT}/boot/efi"], 
-                                logger=log, check=False)
-        
+            run_root(
+                ["mount", "-o", "ro", SRC_ESP, f"{SRC_MNT}/boot/efi"],
+                logger=log,
+                check=False,
+            )
+
         # Check for separate /boot partition
         fstab_path = f"{SRC_MNT}/etc/fstab"
         if os.path.exists(fstab_path):
-            with open(fstab_path, 'r') as f:
+            with open(fstab_path) as f:
                 for line in f:
-                    if line.strip() and not line.startswith('#'):
+                    if line.strip() and not line.startswith("#"):
                         parts = line.split()
-                        if len(parts) >= 2 and parts[1] == '/boot':
+                        if len(parts) >= 2 and parts[1] == "/boot":
                             boot_spec = parts[0]
                             SRC_BOOT = None
-                            
-                            if boot_spec.startswith('UUID='):
+
+                            if boot_spec.startswith("UUID="):
                                 uuid = boot_spec[5:]
                                 result = execute_local_command(
-                                    ["blkid", "-l", "-t", f"UUID={uuid}", "-o", "device"],
-                                    logger=log, check=False
+                                    [
+                                        "blkid",
+                                        "-l",
+                                        "-t",
+                                        f"UUID={uuid}",
+                                        "-o",
+                                        "device",
+                                    ],
+                                    logger=log,
+                                    check=False,
                                 )
                                 if result.returncode == 0:
                                     SRC_BOOT = result.stdout.decode().strip()
-                            elif boot_spec.startswith('LABEL='):
+                            elif boot_spec.startswith("LABEL="):
                                 label = boot_spec[6:]
                                 result = execute_local_command(
-                                    ["blkid", "-l", "-t", f"LABEL={label}", "-o", "device"],
-                                    logger=log, check=False
+                                    [
+                                        "blkid",
+                                        "-l",
+                                        "-t",
+                                        f"LABEL={label}",
+                                        "-o",
+                                        "device",
+                                    ],
+                                    logger=log,
+                                    check=False,
                                 )
                                 if result.returncode == 0:
                                     SRC_BOOT = result.stdout.decode().strip()
-                            elif boot_spec.startswith('/dev/'):
+                            elif boot_spec.startswith("/dev/"):
                                 SRC_BOOT = boot_spec
-                            
+
                             if SRC_BOOT and os.path.exists(SRC_BOOT):
                                 os.makedirs(f"{SRC_MNT}/boot", exist_ok=True)
-                                run_root(["mount", "-o", "ro", SRC_BOOT, f"{SRC_MNT}/boot"], 
-                                                    logger=log, check=False)
+                                run_root(
+                                    ["mount", "-o", "ro", SRC_BOOT, f"{SRC_MNT}/boot"],
+                                    logger=log,
+                                    check=False,
+                                )
                             break
-        
+
         # Verify AA and CDH exist
         aa_path = f"{SRC_MNT}/usr/local/bin/attestation-agent"
         cdh_path = f"{SRC_MNT}/usr/local/bin/confidential-data-hub"
         if not (os.path.exists(aa_path) and os.path.exists(cdh_path)):
-            raise RuntimeError("Attestation Agent or Confidential Data Hub not found in source image")
-        
+            raise RuntimeError(
+                "Attestation Agent or Confidential Data Hub not found in source image"
+            )
+
         # Detect kernel version
         modules_dir = f"{SRC_MNT}/lib/modules"
         if os.path.exists(modules_dir):
@@ -306,48 +371,77 @@ def encrypt_image(step_name, integrity=False):
                 raise RuntimeError("Could not detect kernel version in source image")
         else:
             raise RuntimeError("No kernel modules found in source image")
-        
+
         # ========== Step 2: Create destination encrypted image ==========
         log.info("[2/8] Create destination encrypted qcow2 (ESP + LUKS root)")
         if integrity:
-            execute_local_command(["qemu-img", "create", "-f", "qcow2", DEST_IMG, "30G"], logger=log)
+            execute_local_command(
+                ["qemu-img", "create", "-f", "qcow2", DEST_IMG, "30G"], logger=log
+            )
         else:
-            execute_local_command(["qemu-img", "create", "-f", "qcow2", DEST_IMG, str(VBYTES)], logger=log)
+            execute_local_command(
+                ["qemu-img", "create", "-f", "qcow2", DEST_IMG, str(VBYTES)], logger=log
+            )
 
-        
         run_root(["qemu-nbd", "-d", NBD_DST], logger=log, check=False)
         run_root(["qemu-nbd", "-c", NBD_DST, DEST_IMG], logger=log)
         execute_local_command(["sleep", "2"], logger=log)
-        
+
         # Partition destination
-        run_root([
-            "parted", "-s", NBD_DST, "mklabel", "gpt",
-            "mkpart", "ESP", "fat32", "1MiB", "513MiB",
-            "set", "1", "esp", "on",
-            "mkpart", "cryptroot", "513MiB", "100%"
-        ], logger=log)
-        
+        run_root(
+            [
+                "parted",
+                "-s",
+                NBD_DST,
+                "mklabel",
+                "gpt",
+                "mkpart",
+                "ESP",
+                "fat32",
+                "1MiB",
+                "513MiB",
+                "set",
+                "1",
+                "esp",
+                "on",
+                "mkpart",
+                "cryptroot",
+                "513MiB",
+                "100%",
+            ],
+            logger=log,
+        )
+
         DST_ESP = f"{NBD_DST}p1"
         DST_CRYPT = f"{NBD_DST}p2"
-        
+
         run_root(["mkfs.vfat", "-F32", "-n", "EFI", DST_ESP], logger=log)
 
         # ========== Step 3: Generate LUKS key ==========
         log.info("[3/8] Generate LUKS key")
-        with open(LUKS_KEY, 'wb') as f:
-            result = execute_local_command(["head", "-c", "32", "/dev/urandom"], 
-                                         logger=log, capture_output=True)
+        with open(LUKS_KEY, "wb") as f:
+            result = execute_local_command(
+                ["head", "-c", "32", "/dev/urandom"], logger=log, capture_output=True
+            )
             f.write(result.stdout)
         os.chmod(LUKS_KEY, 0o600)
-        
+
         # ========== Step 4: LUKS format and open ==========
         log.info("[4/8] LUKS format + open destination root, mkfs")
 
         # if integrity is enabled, add integrity options
         luks_cmd = [
-            "cryptsetup", "luksFormat", "--type", "luks2",
-            "--cipher", "aes-xts-plain64", "--key-size", "256",
-            "--batch-mode", "--sector-size", "4096"
+            "cryptsetup",
+            "luksFormat",
+            "--type",
+            "luks2",
+            "--cipher",
+            "aes-xts-plain64",
+            "--key-size",
+            "256",
+            "--batch-mode",
+            "--sector-size",
+            "4096",
         ]
         if integrity:
             luks_cmd.extend(["--integrity", "hmac-sha256"])
@@ -355,47 +449,67 @@ def encrypt_image(step_name, integrity=False):
         luks_cmd.extend([DST_CRYPT, LUKS_KEY])
 
         run_root(luks_cmd, logger=log)
-        
-        run_root([
-            "cryptsetup", "open", DST_CRYPT, "luksroot", "--key-file", LUKS_KEY
-        ], logger=log)
-        
+
+        run_root(
+            ["cryptsetup", "open", DST_CRYPT, "luksroot", "--key-file", LUKS_KEY],
+            logger=log,
+        )
+
         run_root(["mkfs.ext4", "-L", "rootfs", "/dev/mapper/luksroot"], logger=log)
-        
+
         # ========== Step 5: Rsync source to destination ==========
         log.info("[5/8] Rsync source root -> destination root")
         os.makedirs(DST_MNT, exist_ok=True)
         run_root(["mount", "-o", "rw", "/dev/mapper/luksroot", DST_MNT], logger=log)
-        
+
         run_root(["mkdir", "-p", f"{DST_MNT}/boot/efi"], logger=log)
         run_root(["mount", DST_ESP, f"{DST_MNT}/boot/efi"], logger=log)
-        
-        run_root([
-            "rsync", "-aHAX", "--numeric-ids", "--info=progress2", f"{SRC_MNT}/", f"{DST_MNT}/"
-        ], logger=log)
-        
+
+        run_root(
+            [
+                "rsync",
+                "-aHAX",
+                "--numeric-ids",
+                "--info=progress2",
+                f"{SRC_MNT}/",
+                f"{DST_MNT}/",
+            ],
+            logger=log,
+        )
+
         # Prepare chroot environment
         run_root(["mount", "--bind", "/dev", f"{DST_MNT}/dev"], logger=log)
         run_root(["mount", "--bind", "/proc", f"{DST_MNT}/proc"], logger=log)
         run_root(["mount", "--bind", "/sys", f"{DST_MNT}/sys"], logger=log)
-        
+
         if os.path.exists("/etc/resolv.conf"):
-            run_root(["cp", "-f", "/etc/resolv.conf", f"{DST_MNT}/etc/resolv.conf"], 
-                                logger=log, check=False)
-        
+            run_root(
+                ["cp", "-f", "/etc/resolv.conf", f"{DST_MNT}/etc/resolv.conf"],
+                logger=log,
+                check=False,
+            )
+
         if os.path.exists("/run/systemd/resolve"):
             os.makedirs(f"{DST_MNT}/run/systemd/resolve", exist_ok=True)
-            run_root(["mount", "--bind", "/run/systemd/resolve", 
-                                 f"{DST_MNT}/run/systemd/resolve"], logger=log, check=False)
-        
+            run_root(
+                [
+                    "mount",
+                    "--bind",
+                    "/run/systemd/resolve",
+                    f"{DST_MNT}/run/systemd/resolve",
+                ],
+                logger=log,
+                check=False,
+            )
+
         # ========== Step 6: Configure crypttab/fstab and initramfs hooks ==========
         log.info("[6/8] Write crypttab/fstab and add initramfs hook + local-top")
-        
+
         # Get UUIDs
         result = run_root(["cryptsetup", "luksUUID", DST_CRYPT], logger=log)
         LUUID = result.stdout.decode().strip()
         log.info(f"LUKS UUID: {LUUID}")
-        
+
         # Filesystem UUID for / (luksroot)
         result = run_root(
             ["blkid", "-s", "UUID", "-o", "value", "/dev/mapper/luksroot"],
@@ -411,20 +525,22 @@ def encrypt_image(step_name, integrity=False):
             capture_output=True,
         )
         ESP_UUID = result.stdout.decode().strip()
-        
+
         # Write crypttab
         if integrity:
             luks_key_path = SIMPLICITEE_ROOT_LUKS_INTEG_KEY_PATH
         else:
             luks_key_path = SIMPLICITEE_ROOT_LUKS_KEY_PATH
-        crypttab_content = f"luksroot UUID={LUUID} {luks_key_path} luks,tries=1,initramfs\n"
+        crypttab_content = (
+            f"luksroot UUID={LUUID} {luks_key_path} luks,tries=1,initramfs\n"
+        )
         write_root_file(
             os.path.join(DST_MNT, "etc", "crypttab"),
             crypttab_content,
             logger=log,
-            mode=0o600,   # typical for crypttab
+            mode=0o600,  # typical for crypttab
         )
-        
+
         # Write fstab
         fstab_content = f"""UUID={ROOT_UUID}  /          ext4  defaults  0 1
 UUID={ESP_UUID}   /boot/efi  vfat  umask=0077 0 1
@@ -433,9 +549,9 @@ UUID={ESP_UUID}   /boot/efi  vfat  umask=0077 0 1
             os.path.join(DST_MNT, "etc", "fstab"),
             fstab_content,
             logger=log,
-            mode=0o644,   # typical for fstab
+            mode=0o644,  # typical for fstab
         )
-        
+
         # Create chroot script
         chroot_script = f"""#!/bin/bash
 set -euo pipefail
@@ -582,39 +698,49 @@ update-initramfs -c -k "$KVER"
 cp "/boot/initrd.img-$KVER" /initramfs.cpio
 echo "$KVER" > /kernel.version
 """
-        
+
         chroot_script_path = f"{DST_MNT}/tmp/setup_initramfs.sh"
         write_root_file(
             chroot_script_path,
             chroot_script,
             logger=log,
-            mode=0o755,   # executable script
+            mode=0o755,  # executable script
         )
-        
+
         # Execute chroot script
         run_root(["chroot", DST_MNT, "/tmp/setup_initramfs.sh"], logger=log)
-        
+
         # Get kernel version from destination
-        with open(f"{DST_MNT}/kernel.version", 'r') as f:
+        with open(f"{DST_MNT}/kernel.version") as f:
             KVER_DST = f.read().strip()
-        
+
         log.info(f"Destination kernel version: {KVER_DST}")
-        
+
         # List boot contents
         log.info(f"Listing {DST_MNT}/boot contents:")
-        result = execute_local_command(["ls", "-l", f"{DST_MNT}/boot"], logger=log, check=False)
-        
+        result = execute_local_command(
+            ["ls", "-l", f"{DST_MNT}/boot"], logger=log, check=False
+        )
+
         # ========== Step 7 & 8: Copy artifacts ==========
         log.info("[7/8] Copying kernel and initramfs artifacts")
-        
+
         kernel_src = f"{DST_MNT}/boot/vmlinuz-{KVER_DST}"
         initramfs_src = f"{DST_MNT}/initramfs.cpio"
         if integrity:
-            kernel_dst = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name, SIMPLICITEE_INTEG_DIRECT_KERNEL)
-            initramfs_dst = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name, SIMPLICITEE_INTEG_DIRECT_INITRD)
+            kernel_dst = os.path.join(
+                SIMPLICITEE_STEPS_FOLDER, step_name, SIMPLICITEE_INTEG_DIRECT_KERNEL
+            )
+            initramfs_dst = os.path.join(
+                SIMPLICITEE_STEPS_FOLDER, step_name, SIMPLICITEE_INTEG_DIRECT_INITRD
+            )
         else:
-            kernel_dst = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name, SIMPLICITEE_ENC_DIRECT_KERNEL)
-            initramfs_dst = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name, SIMPLICITEE_ENC_DIRECT_INITRD)
+            kernel_dst = os.path.join(
+                SIMPLICITEE_STEPS_FOLDER, step_name, SIMPLICITEE_ENC_DIRECT_KERNEL
+            )
+            initramfs_dst = os.path.join(
+                SIMPLICITEE_STEPS_FOLDER, step_name, SIMPLICITEE_ENC_DIRECT_INITRD
+            )
 
         # chmod 644 for kernel and initramfs
         chmod_root(kernel_src, 0o644, logger=log)
@@ -622,24 +748,29 @@ echo "$KVER" > /kernel.version
 
         execute_local_command(["cp", kernel_src, kernel_dst], logger=log)
         execute_local_command(["cp", initramfs_src, initramfs_dst], logger=log)
-        
+
         log.info("[8/8] Encryption complete!")
         log.info(f"Encrypted image: {DEST_IMG}")
         log.info(f"Kernel: {kernel_dst}")
         log.info(f"Initramfs: {initramfs_dst}")
         log.info(f"LUKS UUID: {LUUID}")
-        
+
         # When is all ok provision the KBS and update configuration file
         log.info("Provisioning LUKS key to KBS")
         kbs_cmd = [
             kbs_client,
-            "--cert-file", kbs_cert,
-            "--url", "https://127.0.0.1:4433",
+            "--cert-file",
+            kbs_cert,
+            "--url",
+            "https://127.0.0.1:4433",
             "config",
-            "--auth-private-key", auth_private_key,
+            "--auth-private-key",
+            auth_private_key,
             "set-resource",
-            "--path", KBS_RESOURCE,
-            "--resource-file", LUKS_KEY
+            "--path",
+            KBS_RESOURCE,
+            "--resource-file",
+            LUKS_KEY,
         ]
         execute_local_command(kbs_cmd, logger=log)
 

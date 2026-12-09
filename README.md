@@ -1,8 +1,8 @@
 # SimpliciTEE
-SimpliciTEE is an intermediary tool between the user and an external provider (i.e. the Cloud Service Provider). Its aim is to hide to the user the complexity of the confidential computing techinques that are used to protect sensitive computation. It is designed to work with the StreamFlow Workflow Management System (WMS) in order to get the end-to-end protection for complex scientific worklfow.
+SimpliciTEE is an intermediary tool between the user and an external provider (i.e. the Cloud Service Provider). Its aim is to hide to the user the complexity of the confidential computing techniques that are used to protect sensitive computation. It is designed to work with the StreamFlow Workflow Management System (WMS) in order to get the end-to-end protection for complex scientific workflow.
 
 The SimpliciTEE lifecycle is split in three phases:
-1. [Setup](#setup-phase). Required once to install attestation componenets and setup static VM images.
+1. [Setup](#setup-phase). Required once to install attestation components and setup static VM images.
 1. [Design](#design-phase). Required for each application/step that it is necessary to deploy remotely.
 1. [Runtime](#runtime-phase). It serves to manage running CVMs in untrusted infrastructures.
 
@@ -74,7 +74,7 @@ Where target TEE can be:
 In this phase the user prepares the VM to be executed in a confidential setting.
 
 ### `init` command
-The first command initializes the local folder (in `~/.simplicitee`) for the step. This command creates a `conf.toml` file that will contain all the informations to execute the application in a remote environment. `SSH` is used to access the remote machine, and an arbitrary `SSH` config file is given with `--ssh_config_path`. The `--host_name` option specifies which is the host to connect in the `SSH` config file, and the `--home_folder` indicates which is the folder where operate in the remote machine.
+The first command initializes the local folder (in `~/.simplicitee`) for the step. This command creates a `conf.toml` file that will contain all the information to execute the application in a remote environment. `SSH` is used to access the remote machine, and an arbitrary `SSH` config file is given with `--ssh_config_path`. The `--host_name` option specifies which is the host to connect in the `SSH` config file, and the `--home_folder` indicates which is the folder where operate in the remote machine.
 ```bash
 stee init \
 --step_name test_SNP \
@@ -86,7 +86,7 @@ stee init \
 ```
 Parameters:
 - `step_name` is the unique name for VM that you are building.
-- `ssh_config_path` is the path to the config file for SSH. It must contain a resolution for `host_name`. Proxy jumps are handled transparantly by SimpliciTEE.
+- `ssh_config_path` is the path to the config file for SSH. It must contain a resolution for `host_name`. Proxy jumps are handled transparently by SimpliciTEE.
 - `host_name` is the name inside the config
 - `home_folder` is the folder in which SimpliciTEE will operate inside the remote machine
 - `hypervisor` is the path to the remote hypervisor
@@ -121,7 +121,7 @@ Parameters:
 *Note*:If you already use cloud-init use `sudo cloud-init clean` and reboot the VM.
 
 ### `encrypt-image` command
-At this point there is an image that can run inside a machine that support the selected hardware (for instance AMD SEV-SNP). To guarentee an end-to-end protection, it is also necessary protect data at-rest. For do this you can encrypt the full disk of the VM with LUKS ana a randomly generated password:
+At this point there is an image that can run inside a machine that support the selected hardware (for instance AMD SEV-SNP). To guarantee an end-to-end protection, it is also necessary protect data at-rest. For do this you can encrypt the full disk of the VM with LUKS ana a randomly generated password:
 ```bash
 stee encrypt-image --step_name test_SNP \
 --integrity
@@ -200,10 +200,10 @@ stee clean --step_name test_SNP \
 ```
 Parameters:
 - `local` flag to remove locally the step. If you remove only locally, you will not able to remove remotely (the configuration file is deleted)
-- `remote` flage to remove remotely the step.
+- `remote` flag to remove remotely the step.
 
 ## Runtime phase
-These commands manage and interact with the remote VM. For highlighting this, all the runtime commands take the `step_name` as argument (this means that is not necessary to use `--step_name` paramenter). 
+These commands manage and interact with the remote VM. For highlighting this, all the runtime commands take the `step_name` as argument (this means that is not necessary to use `--step_name` parameter). 
 
 ### `start` command
 Once your VM is in the remote side, you can start it with:
