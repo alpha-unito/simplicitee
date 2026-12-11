@@ -27,13 +27,13 @@ async def attach(step_name):
       exit code (int) from the SSH client (0 on success, non-zero on failure).
     """
     # Validate step folder
-    step_folder_path = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name)
+    step_folder_path = os.path.join(STEE_STEPS_FOLDER, step_name)
     if not os.path.exists(step_folder_path):
         log.error(f"Step folder does not exist: {step_folder_path}")
         return 1
 
     # Load configuration
-    conf_file_path = os.path.join(step_folder_path, SIMPLICITEE_STEP_CONF_FILENAME)
+    conf_file_path = os.path.join(step_folder_path, STEE_STEP_CONF_FILENAME)
     mgr = ConfigManager(conf_file_path)
     cfg = mgr.load()
 

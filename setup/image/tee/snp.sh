@@ -4,9 +4,9 @@ set -euo pipefail
 # Load common
 source "$(dirname -- "${BASH_SOURCE[0]}")/../../common/base.sh"
 
-OUT=${SIMPLICITEE_SNP_DIR}/${SIMPLICITEE_IMAGE_NAME}
-KERNEL_OUT=${SIMPLICITEE_SNP_DIR}/${SIMPLICITEE_DIRECT_KERNEL}
-INITRD_OUT=${SIMPLICITEE_SNP_DIR}/${SIMPLICITEE_DIRECT_INITRD}
+OUT=${STEE_SNP_DIR}/${STEE_IMAGE_NAME}
+KERNEL_OUT=${STEE_SNP_DIR}/${STEE_DIRECT_KERNEL}
+INITRD_OUT=${STEE_SNP_DIR}/${STEE_DIRECT_INITRD}
 NBD_DEV="${NBD_DEV:-/dev/nbd1}"
 
 # runtime state (initialized so `clean` is safe if `bake` exits early)
@@ -33,7 +33,7 @@ bake() {
     rm -f "$OUT"
   fi
   log_info "Copying default image to $OUT"
-  cp -f "${SIMPLICITEE_IMAGES_DIR}/${SIMPLICITEE_IMAGE_NAME}" "$OUT"
+  cp -f "${STEE_IMAGES_DIR}/${STEE_IMAGE_NAME}" "$OUT"
 
   # clean nbd and attach the image
   sudo modprobe nbd max_part=32
@@ -105,9 +105,9 @@ bake() {
   # Copying aa, cdh and unlock script in the VM
   log_info "Copying attestation config files to guest"
   sudo mkdir -p "$MNT/opt/guest-conf"
-  sudo cp "$SIMPLICITEE_AA_FILE" "$MNT/opt/guest-conf/aa.toml"
-  sudo cp "$SIMPLICITEE_CDH_FILE" "$MNT/opt/guest-conf/cdh.toml"
-  sudo cp "$SIMPLICITEE_UNLOCK_DISKS_SCRIPT" "$MNT/opt/guest-conf/unlock_disks.sh"
+  sudo cp "$STEE_AA_FILE" "$MNT/opt/guest-conf/aa.toml"
+  sudo cp "$STEE_CDH_FILE" "$MNT/opt/guest-conf/cdh.toml"
+  sudo cp "$STEE_UNLOCK_DISKS_SCRIPT" "$MNT/opt/guest-conf/unlock_disks.sh"
 
   # Chroot and bake the guest components (kernel, attestation-agent, confidential-data-hub)
   sudo chroot "$MNT" /bin/bash -eux <<'CHROOT'
@@ -238,18 +238,18 @@ build_boot() {
   if (( had_nounset )); then set -u; fi
   nice build -q --cmd-len=64436 -n $(getconf _NPROCESSORS_ONLN) -a X64 -t "$GCCVERS" -p OvmfPkg/AmdSev/AmdSevX64.dsc
 
-  log_info "Copying OVMF.fd to $SIMPLICITEE_SNP_DIR"
-  cp "$TMP_BOOT_BUILD_DIR/edk2/Build/AmdSev/DEBUG_$GCCVERS/FV/OVMF.fd" "$SIMPLICITEE_SNP_DIR/OVMF.fd"
+  log_info "Copying OVMF.fd to $STEE_SNP_DIR"
+  cp "$TMP_BOOT_BUILD_DIR/edk2/Build/AmdSev/DEBUG_$GCCVERS/FV/OVMF.fd" "$STEE_SNP_DIR/OVMF.fd"
 
   # Build the sev-snp-measure tool
-  log_info "Cloning $GIT_SEVSNPMEASURE_URL repository into $SIMPLICITEE_SNP_DIR"
-  git clone --branch "$SEVSNPMEASURE_VERSION" --single-branch "$GIT_SEVSNPMEASURE_URL" "$SIMPLICITEE_SNP_DIR/sev-snp-measure"
+  log_info "Cloning $GIT_SEVSNPMEASURE_URL repository into $STEE_SNP_DIR"
+  git clone --branch "$SEVSNPMEASURE_VERSION" --single-branch "$GIT_SEVSNPMEASURE_URL" "$STEE_SNP_DIR/sev-snp-measure"
 }
 
 clean() {
   # Remove previous built components
-  log_info "Cleaning up previous built components in $SIMPLICITEE_SNP_DIR"
-  sudo rm -rf "$SIMPLICITEE_SNP_DIR"/* >/dev/null 2>&1 || true
+  log_info "Cleaning up previous built components in $STEE_SNP_DIR"
+  sudo rm -rf "$STEE_SNP_DIR"/* >/dev/null 2>&1 || true
 }
 
 cleanup() {

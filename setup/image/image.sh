@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Load common
 source "$(dirname -- "${BASH_SOURCE[0]}")/../common/base.sh"
-OUT="$SIMPLICITEE_IMAGES_DIR/$SIMPLICITEE_IMAGE_NAME"
+OUT="$STEE_IMAGES_DIR/$STEE_IMAGE_NAME"
 
 fetch() {
   URL="${URL:-https://cloud-images.ubuntu.com/plucky/current/plucky-server-cloudimg-amd64.img}"
@@ -163,9 +163,9 @@ grow() {
 
 bake() {
   TARGET_TEE="${TARGET_TEE:-""}"
-  if [[ ! " ${SIMPLICITEE_TARGET_TEES[@]} " =~ " $TARGET_TEE " ]]; then
+  if [[ ! " ${STEE_TARGET_TEES[@]} " =~ " $TARGET_TEE " ]]; then
     log_error "Available target TEEs:"
-    for tee in "${SIMPLICITEE_TARGET_TEES[@]}"; do
+    for tee in "${STEE_TARGET_TEES[@]}"; do
       log_error " - $tee"
     done
     exit 1
@@ -176,9 +176,9 @@ bake() {
 
 shrink() {
   TARGET_TEE="${TARGET_TEE:-""}"
-  if [[ ! " ${SIMPLICITEE_TARGET_TEES[@]} " =~ " $TARGET_TEE " ]]; then
+  if [[ ! " ${STEE_TARGET_TEES[@]} " =~ " $TARGET_TEE " ]]; then
     log_error "Available target TEEs:"
-    for tee in "${SIMPLICITEE_TARGET_TEES[@]}"; do
+    for tee in "${STEE_TARGET_TEES[@]}"; do
       log_error " - $tee"
     done
     exit 1
@@ -187,19 +187,19 @@ shrink() {
   # Determine the image path based on TARGET_TEE
   case "$TARGET_TEE" in
     nocc)
-      OUT="${SIMPLICITEE_NOCC_DIR}/${SIMPLICITEE_IMAGE_NAME}"
+      OUT="${STEE_NOCC_DIR}/${STEE_IMAGE_NAME}"
       ;;
     snp)
-      OUT="${SIMPLICITEE_SNP_DIR}/${SIMPLICITEE_IMAGE_NAME}"
+      OUT="${STEE_SNP_DIR}/${STEE_IMAGE_NAME}"
       ;;
     sev)
-      OUT="${SIMPLICITEE_SEV_DIR}/${SIMPLICITEE_IMAGE_NAME}"
+      OUT="${STEE_SEV_DIR}/${STEE_IMAGE_NAME}"
       ;;
     es)
-      OUT="${SIMPLICITEE_ES_DIR}/${SIMPLICITEE_IMAGE_NAME}"
+      OUT="${STEE_ES_DIR}/${STEE_IMAGE_NAME}"
       ;;
     tdx)
-      OUT="${SIMPLICITEE_TDX_DIR}/${SIMPLICITEE_IMAGE_NAME}"
+      OUT="${STEE_TDX_DIR}/${STEE_IMAGE_NAME}"
       ;;
     *)
       die "Unknown TARGET_TEE: $TARGET_TEE"
@@ -315,8 +315,8 @@ shrink() {
 
 build_boot() {
   TARGET_TEE="${TARGET_TEE:-""}"
-  if [[ ! " ${SIMPLICITEE_TARGET_TEES[@]} " =~ " $TARGET_TEE " ]]; then
-    die "TARGET_TEE must be one of: ${SIMPLICITEE_TARGET_TEES[*]}"
+  if [[ ! " ${STEE_TARGET_TEES[@]} " =~ " $TARGET_TEE " ]]; then
+    die "TARGET_TEE must be one of: ${STEE_TARGET_TEES[*]}"
   fi
   log_info "Building boot components for target TEE: $TARGET_TEE"
   ${BASE_TEE_DIR}/${TARGET_TEE}.sh build_boot
@@ -331,9 +331,9 @@ clean() {
     exit 0
   fi
   # if TARGET_TEE is set clean the corresponding image
-  if [[ ! " ${SIMPLICITEE_TARGET_TEES[@]} " =~ " $TARGET_TEE " ]]; then
+  if [[ ! " ${STEE_TARGET_TEES[@]} " =~ " $TARGET_TEE " ]]; then
     log_error "Available target TEEs:"
-    for tee in "${SIMPLICITEE_TARGET_TEES[@]}"; do
+    for tee in "${STEE_TARGET_TEES[@]}"; do
       log_error " - $tee"
     done
     exit 1

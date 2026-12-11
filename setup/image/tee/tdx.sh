@@ -4,9 +4,9 @@ set -euo pipefail
 # Load common
 source "$(dirname -- "${BASH_SOURCE[0]}")/../../common/base.sh"
 
-OUT=${SIMPLICITEE_TDX_DIR}/${SIMPLICITEE_IMAGE_NAME}
-KERNEL_OUT=${SIMPLICITEE_TDX_DIR}/${SIMPLICITEE_DIRECT_KERNEL}
-INITRD_OUT=${SIMPLICITEE_TDX_DIR}/${SIMPLICITEE_DIRECT_INITRD}
+OUT=${STEE_TDX_DIR}/${STEE_IMAGE_NAME}
+KERNEL_OUT=${STEE_TDX_DIR}/${STEE_DIRECT_KERNEL}
+INITRD_OUT=${STEE_TDX_DIR}/${STEE_DIRECT_INITRD}
 NBD_DEV="${NBD_DEV:-/dev/nbd1}"
 
 # runtime state (initialized so `clean` is safe if `bake` exits early)
@@ -33,7 +33,7 @@ bake() {
     rm -f "$OUT"
   fi
   log_info "Copying default image to $OUT"
-  cp -f "${SIMPLICITEE_IMAGES_DIR}/${SIMPLICITEE_IMAGE_NAME}" "$OUT"
+  cp -f "${STEE_IMAGES_DIR}/${STEE_IMAGE_NAME}" "$OUT"
 
   # clean nbd and attach the image
   sudo modprobe nbd max_part=32
@@ -105,9 +105,9 @@ bake() {
   # Copying aa, cdh and unlock script in the VM
   log_info "Copying attestation config files to guest"
   sudo mkdir -p "$MNT/opt/guest-conf"
-  sudo cp "$SIMPLICITEE_AA_FILE" "$MNT/opt/guest-conf/aa.toml"
-  sudo cp "$SIMPLICITEE_CDH_FILE" "$MNT/opt/guest-conf/cdh.toml"
-  sudo cp "$SIMPLICITEE_UNLOCK_DISKS_SCRIPT" "$MNT/opt/guest-conf/unlock_disks.sh"
+  sudo cp "$STEE_AA_FILE" "$MNT/opt/guest-conf/aa.toml"
+  sudo cp "$STEE_CDH_FILE" "$MNT/opt/guest-conf/cdh.toml"
+  sudo cp "$STEE_UNLOCK_DISKS_SCRIPT" "$MNT/opt/guest-conf/unlock_disks.sh"
 
   # Chroot and bake the guest components (kernel, attestation-agent, confidential-data-hub)
   sudo chroot "$MNT" /bin/bash -eux <<'CHROOT'
@@ -235,29 +235,29 @@ build_boot() {
   if (( had_nounset )); then set -u; fi
   nice build -q --cmd-len=64436 -n $(getconf _NPROCESSORS_ONLN) -a X64 -t $GCCVERS -p OvmfPkg/IntelTdx/IntelTdxX64.dsc -b RELEASE
 
-  log_info "Copying OVMF.fd to $SIMPLICITEE_TDX_DIR"
-  cp "$TMP_BOOT_BUILD_DIR/edk2/Build/IntelTdx/RELEASE_$GCCVERS/FV/OVMF.fd" "$SIMPLICITEE_TDX_DIR/OVMF.fd"
+  log_info "Copying OVMF.fd to $STEE_TDX_DIR"
+  cp "$TMP_BOOT_BUILD_DIR/edk2/Build/IntelTdx/RELEASE_$GCCVERS/FV/OVMF.fd" "$STEE_TDX_DIR/OVMF.fd"
 
   # Build the tdx-measure tool
-  log_info "Cloning $GIT_TDX_MEASURE_URL repository into $SIMPLICITEE_TDX_DIR"
-  git clone --branch "$TDX_MEASURE_VERSION" --single-branch "$GIT_TDX_MEASURE_URL" "$SIMPLICITEE_TDX_DIR/tdx-measure"
+  log_info "Cloning $GIT_TDX_MEASURE_URL repository into $STEE_TDX_DIR"
+  git clone --branch "$TDX_MEASURE_VERSION" --single-branch "$GIT_TDX_MEASURE_URL" "$STEE_TDX_DIR/tdx-measure"
   log_info "Patching tdx-measure to set initrd parameter correctly"
-  sed -i 's/let cmdline = kernel_cmdline.to_string() + " initrd=initrd";/let cmdline = "initrd=initrd ".to_string() + kernel_cmdline;/' "$SIMPLICITEE_TDX_DIR/tdx-measure/src/kernel.rs"
+  sed -i 's/let cmdline = kernel_cmdline.to_string() + " initrd=initrd";/let cmdline = "initrd=initrd ".to_string() + kernel_cmdline;/' "$STEE_TDX_DIR/tdx-measure/src/kernel.rs"
   log_info "Building tdx-measure tool"
-  cargo install --path "$SIMPLICITEE_TDX_DIR/tdx-measure/cli"
+  cargo install --path "$STEE_TDX_DIR/tdx-measure/cli"
   # Mok files for RTMR0
   log_info "Creating empty MOK files for RTMR0 measurement"
-  mkdir -p "$SIMPLICITEE_TDX_DIR/tdx-measure/mok"
-  touch "$SIMPLICITEE_TDX_DIR/tdx-measure/mok/acpi_tables.bin"
-  touch "$SIMPLICITEE_TDX_DIR/tdx-measure/mok/rsdp.bin"
-  touch "$SIMPLICITEE_TDX_DIR/tdx-measure/mok/table_loader.bin"
-  touch "$SIMPLICITEE_TDX_DIR/tdx-measure/mok/BootOrder.bin"
+  mkdir -p "$STEE_TDX_DIR/tdx-measure/mok"
+  touch "$STEE_TDX_DIR/tdx-measure/mok/acpi_tables.bin"
+  touch "$STEE_TDX_DIR/tdx-measure/mok/rsdp.bin"
+  touch "$STEE_TDX_DIR/tdx-measure/mok/table_loader.bin"
+  touch "$STEE_TDX_DIR/tdx-measure/mok/BootOrder.bin"
 }
 
 clean() {
   # Remove previous built components
-  log_info "Cleaning up previous built components in $SIMPLICITEE_TDX_DIR"
-  sudo rm -rf "$SIMPLICITEE_TDX_DIR"/* >/dev/null 2>&1 || true
+  log_info "Cleaning up previous built components in $STEE_TDX_DIR"
+  sudo rm -rf "$STEE_TDX_DIR"/* >/dev/null 2>&1 || true
 }
 
 cleanup() {

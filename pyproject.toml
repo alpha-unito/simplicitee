@@ -66,6 +66,5 @@ packages = [
 zip-safe = true
 
 [tool.setuptools.package-data]
-"simplicitee.utils" = ["cloud_init_template/*"] 
+"simplicitee.commands.design" = ["cloud_init_template/*"]
 "streamflow.plugins.unito.simplicitee" = ["schemas/*.json"]
-

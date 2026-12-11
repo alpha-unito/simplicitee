@@ -4,30 +4,30 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/common/base.sh"
 
 init(){
     # if folder exists, print log and exit
-    if [ -d "$SIMPLICITEE_HOME_DIR" ]; then
-      log_info "simplicitee home directory already exists at $SIMPLICITEE_HOME_DIR"
+    if [ -d "$STEE_HOME" ]; then
+      log_info "simplicitee home directory already exists at $STEE_HOME"
       exit 0
     fi
 
     # create required directories
-    log_info "Creating simplicitee directories at $SIMPLICITEE_HOME_DIR"
-    mkdir -p "$SIMPLICITEE_HOME_DIR"
-    mkdir -p "$SIMPLICITEE_ATTESTATION_DIR"
-    mkdir -p "$SIMPLICITEE_IMAGES_DIR"
-    mkdir -p "$SIMPLICITEE_NOCC_DIR"
-    mkdir -p "$SIMPLICITEE_SNP_DIR"
-    mkdir -p "$SIMPLICITEE_SEV_DIR"
-    mkdir -p "$SIMPLICITEE_ES_DIR"
-    mkdir -p "$SIMPLICITEE_TDX_DIR"
-    mkdir -p "$SIMPLICITEE_STEPS_DIR"
+    log_info "Creating simplicitee directories at $STEE_HOME"
+    mkdir -p "$STEE_HOME"     \
+      "$STEE_ATTESTATION_DIR" \
+      "$STEE_IMAGES_DIR"      \
+      "$STEE_NOCC_DIR"        \
+      "$STEE_SNP_DIR"         \
+      "$STEE_SEV_DIR"         \
+      "$STEE_ES_DIR"          \
+      "$STEE_TDX_DIR"         \
+      "$STEE_STEPS_DIR"
     log_info "SimpliciTEE setup completed"
 }
 
 uninstall(){
     need_root
     # if folder does not exist, print log and exit
-    if [ ! -d "$SIMPLICITEE_HOME_DIR" ]; then
-    log_info "simplicitee home directory does not exist at $SIMPLICITEE_HOME_DIR"
+    if [ ! -d "$STEE_HOME" ]; then
+    log_info "simplicitee home directory does not exist at $STEE_HOME"
     exit 0
     fi
 
@@ -41,8 +41,8 @@ uninstall(){
     ./attestation.sh clean || true
 
     # remove simplicitee home directory
-    log_info "Removing simplicitee home directory at $SIMPLICITEE_HOME_DIR"
-    sudo rm -rf "$SIMPLICITEE_HOME_DIR"
+    log_info "Removing simplicitee home directory at $STEE_HOME"
+    sudo rm -rf "$STEE_HOME"
     log_info "SimpliciTEE uninstallation completed"
 }
 
