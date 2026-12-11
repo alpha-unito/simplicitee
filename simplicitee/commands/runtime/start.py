@@ -19,7 +19,7 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
     Deploy a VM image.
 
     Args:
-        step_name (str): The step name used to identify the configuration folder in SIMPLICITEE_STEPS_FOLDER.
+        step_name (str): The step name used to identify the configuration folder in STEE_STEPS_FOLDER.
         vcpu (int): Number of vCPUs to allocate for the VM.
         memory (int): Amount of memory to allocate for the VM in bytes.
         ip_address (str): Static IP address to assign to the VM.
@@ -35,13 +35,13 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
         nocc = extra["extra"].get("nocc", "")
 
     # check that step folder exists
-    step_folder_path = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name)
+    step_folder_path = os.path.join(STEE_STEPS_FOLDER, step_name)
     if not os.path.exists(step_folder_path):
         log.error(f"Step folder does not exist: {step_folder_path}")
         return
 
     # load the configuration file
-    conf_file_path = os.path.join(step_folder_path, SIMPLICITEE_STEP_CONF_FILENAME)
+    conf_file_path = os.path.join(step_folder_path, STEE_STEP_CONF_FILENAME)
     mgr = ConfigManager(conf_file_path)
     cfg = mgr.load()
 
@@ -59,48 +59,38 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
     # remote locations
     remote_step_folder_path = os.path.join(remote_home, step_name)
 
-    step_ovmf = os.path.join(step_folder_path, SIMPLICITEE_OVMF_NAME)
-    remote_step_ovmf = os.path.join(remote_step_folder_path, SIMPLICITEE_OVMF_NAME)
+    step_ovmf = os.path.join(step_folder_path, STEE_OVMF_NAME)
+    remote_step_ovmf = os.path.join(remote_step_folder_path, STEE_OVMF_NAME)
     if fde == "enc":
-        remote_step_image = os.path.join(
-            remote_step_folder_path, SIMPLICITEE_ENC_IMAGE_NAME
-        )
+        remote_step_image = os.path.join(remote_step_folder_path, STEE_ENC_IMAGE_NAME)
         remote_step_kernel = os.path.join(
-            remote_step_folder_path, SIMPLICITEE_ENC_DIRECT_KERNEL
+            remote_step_folder_path, STEE_ENC_DIRECT_KERNEL
         )
         remote_step_initrd = os.path.join(
-            remote_step_folder_path, SIMPLICITEE_ENC_DIRECT_INITRD
+            remote_step_folder_path, STEE_ENC_DIRECT_INITRD
         )
-        step_kernel = os.path.join(step_folder_path, SIMPLICITEE_ENC_DIRECT_KERNEL)
-        step_initrd = os.path.join(step_folder_path, SIMPLICITEE_ENC_DIRECT_INITRD)
+        step_kernel = os.path.join(step_folder_path, STEE_ENC_DIRECT_KERNEL)
+        step_initrd = os.path.join(step_folder_path, STEE_ENC_DIRECT_INITRD)
         luksUUID = cfg.vm.luksUUID
-        luks_key_path = SIMPLICITEE_ROOT_LUKS_KEY_PATH
+        luks_key_path = STEE_ROOT_LUKS_KEY_PATH
     elif fde == "integ":
-        remote_step_image = os.path.join(
-            remote_step_folder_path, SIMPLICITEE_INTEG_IMAGE_NAME
-        )
+        remote_step_image = os.path.join(remote_step_folder_path, STEE_INTEG_IMAGE_NAME)
         remote_step_kernel = os.path.join(
-            remote_step_folder_path, SIMPLICITEE_INTEG_DIRECT_KERNEL
+            remote_step_folder_path, STEE_INTEG_DIRECT_KERNEL
         )
         remote_step_initrd = os.path.join(
-            remote_step_folder_path, SIMPLICITEE_INTEG_DIRECT_INITRD
+            remote_step_folder_path, STEE_INTEG_DIRECT_INITRD
         )
-        step_kernel = os.path.join(step_folder_path, SIMPLICITEE_INTEG_DIRECT_KERNEL)
-        step_initrd = os.path.join(step_folder_path, SIMPLICITEE_INTEG_DIRECT_INITRD)
+        step_kernel = os.path.join(step_folder_path, STEE_INTEG_DIRECT_KERNEL)
+        step_initrd = os.path.join(step_folder_path, STEE_INTEG_DIRECT_INITRD)
         luksUUID = cfg.vm.luksUUID_integrity
-        luks_key_path = SIMPLICITEE_ROOT_LUKS_INTEG_KEY_PATH
+        luks_key_path = STEE_ROOT_LUKS_INTEG_KEY_PATH
     else:
-        remote_step_image = os.path.join(
-            remote_step_folder_path, SIMPLICITEE_IMAGE_NAME
-        )
-        remote_step_kernel = os.path.join(
-            remote_step_folder_path, SIMPLICITEE_DIRECT_KERNEL
-        )
-        remote_step_initrd = os.path.join(
-            remote_step_folder_path, SIMPLICITEE_DIRECT_INITRD
-        )
-        step_kernel = os.path.join(step_folder_path, SIMPLICITEE_DIRECT_KERNEL)
-        step_initrd = os.path.join(step_folder_path, SIMPLICITEE_DIRECT_INITRD)
+        remote_step_image = os.path.join(remote_step_folder_path, STEE_IMAGE_NAME)
+        remote_step_kernel = os.path.join(remote_step_folder_path, STEE_DIRECT_KERNEL)
+        remote_step_initrd = os.path.join(remote_step_folder_path, STEE_DIRECT_INITRD)
+        step_kernel = os.path.join(step_folder_path, STEE_DIRECT_KERNEL)
+        step_initrd = os.path.join(step_folder_path, STEE_DIRECT_INITRD)
 
     if fde in ["enc", "integ"] and not luksUUID:
         log.error(
@@ -260,9 +250,12 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
     cmdline_for_measurement = cmdline_for_measurement.removesuffix('"')
     cmdline_for_measurement = cmdline_for_measurement.strip()
 
+    resource_policy_file = os.path.join(
+        STEE_HOME, "attestation", "resource_policy.rego"
+    )
     if hardware_type == "nocc":
         log.info("Deploying VM in no-CC mode")
-        tok_mgr = RegoResourcePolicyFile(SIMPLICITEE_RESOURCE_POLICY_FILE)
+        tok_mgr = RegoResourcePolicyFile(resource_policy_file)
         tok_mgr.add_allow_for_resource(f"/{step_name}/keys/", None)
 
         # applying the new resource policy to the KBS (same pattern as other modes)
@@ -278,7 +271,7 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
             auth_private_key,
             "set-resource-policy",
             "--policy-file",
-            SIMPLICITEE_RESOURCE_POLICY_FILE,
+            resource_policy_file,
         ]
         execute_local_command(kbs_cmd, logger=log)
 
@@ -329,13 +322,13 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
                     },
                 }
             )
-            tok_mgr = RegoResourcePolicyFile(SIMPLICITEE_RESOURCE_POLICY_FILE)
+            tok_mgr = RegoResourcePolicyFile(resource_policy_file)
             tok_mgr.add_allow_for_resource(f"/{step_name}/keys/", tok)
             log.info("Deploying VM in SEV-SNP mode")
             qemu_command = f"{hypervisor} -enable-kvm -cpu {cpu_family} -machine q35 -smp {vcpu} -m {memory}M -no-reboot -bios {remote_step_ovmf} -netdev bridge,id=vmnic,br=virbr0 -device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic,romfile=,mac={mac_address} -device virtio-scsi-pci,id=scsi0,disable-legacy=on,iommu_platform=true -drive file={remote_step_image},if=none,id=root_disk,format=qcow2 -device scsi-hd,drive=root_disk,bootindex=1 {qemu_disk_command} -machine memory-encryption=sev0,vmport=off -object memory-backend-memfd,id=ram1,size={memory}M,share=true,prealloc=false -machine memory-backend=ram1 -object sev-snp-guest,id=sev0,policy=0x30000,cbitpos=51,reduced-phys-bits=1{kernel_hashes_option} -vga none -display none -daemonize {qemu_direct_command} {qemu_append_command}"
             log.info(f"Starting VM with command: {qemu_command}")
         else:
-            tok_mgr = RegoResourcePolicyFile(SIMPLICITEE_RESOURCE_POLICY_FILE)
+            tok_mgr = RegoResourcePolicyFile(resource_policy_file)
             tok_mgr.add_allow_for_resource(f"/{step_name}/keys/", None)
             log.info("Deploying VM in without SEV-SNP mode")
             qemu_command = f"{hypervisor} -enable-kvm -cpu {cpu_family} -machine q35,vmport=off -smp {vcpu} -m {memory}M -no-reboot -netdev bridge,id=vmnic,br=virbr0 -device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic,romfile=,mac={mac_address} -device virtio-scsi-pci,id=scsi0,disable-legacy=on,iommu_platform=true -drive file={remote_step_image},if=none,id=root_disk,format=qcow2 -device scsi-hd,drive=root_disk,bootindex=1 {qemu_disk_command} -vga none -display none -daemonize {qemu_direct_command} {qemu_append_command}"
@@ -354,7 +347,7 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
             auth_private_key,
             "set-resource-policy",
             "--policy-file",
-            SIMPLICITEE_RESOURCE_POLICY_FILE,
+            resource_policy_file,
         ]
         execute_local_command(kbs_cmd, logger=log)
 
@@ -435,7 +428,7 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
                     },
                 }
             )
-            tok_mgr = RegoResourcePolicyFile(SIMPLICITEE_RESOURCE_POLICY_FILE)
+            tok_mgr = RegoResourcePolicyFile(resource_policy_file)
             tok_mgr.add_allow_for_resource(f"/{step_name}/keys/", tok)
         else:
             qemu_command = (
@@ -454,7 +447,7 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
                 f"{qemu_append_command}"
             )
 
-            tok_mgr = RegoResourcePolicyFile(SIMPLICITEE_RESOURCE_POLICY_FILE)
+            tok_mgr = RegoResourcePolicyFile(resource_policy_file)
             tok_mgr.add_allow_for_resource(f"/{step_name}/keys/", None)
 
         # applying the new resource policy to the KBS
@@ -470,7 +463,7 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
             auth_private_key,
             "set-resource-policy",
             "--policy-file",
-            SIMPLICITEE_RESOURCE_POLICY_FILE,
+            resource_policy_file,
         ]
         execute_local_command(kbs_cmd, logger=log)
 
@@ -496,12 +489,14 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
         return
 
     # ensure the VM has the cmdline file written
+    kernel_cmdline_path = os.path.join(tempfile.gettempdir(), "cmdline.txt")
     log.info(
-        f"Storing the command line used to boot the VM in {SIMPLICITEE_KERNEL_CMDLINE_PATH} inside the VM (will retry until accepted)"
+        f"Storing the command line used to boot the VM in {kernel_cmdline_path} "
+        "inside the VM (will retry until accepted)"
     )
     heredoc_delim = "EOF_SIMPLICITEE"
     heredoc_cmd = (
-        f"cat > {SIMPLICITEE_KERNEL_CMDLINE_PATH} <<'{heredoc_delim}'\n"
+        f"cat > {kernel_cmdline_path} <<'{heredoc_delim}'\n"
         f"{cmdline_for_measurement}\n"
         f"{heredoc_delim}"
     )
@@ -528,7 +523,7 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
     log.info(f"Waiting for VM {step_name} disks to be unlocked and mounted")
     numbers_of_reads = 30
     disk_unlock_complete = False
-    check_cmd = ["cat", SIMPLICITEE_UNLOCK_DISKS_LOG_PATH]
+    check_cmd = ["cat", "/run/unlock_disks.log"]
     for _ in range(numbers_of_reads):
         out = await execute_on_vm(
             step_name,
@@ -564,39 +559,42 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
 
     # Save runtime configuration
     log.info("Saving runtime in the configuration file")
-    cfg = mgr.update("runtime.vcpu", vcpu)
-    cfg = mgr.update("runtime.memory", memory)
-    cfg = mgr.update("runtime.ip_address", ip_address)
-    cfg = mgr.update("runtime.mac_address", mac_address)
-    cfg = mgr.update("runtime.fde", fde)
+    mgr.update("runtime.vcpu", vcpu)
+    mgr.update("runtime.memory", memory)
+    mgr.update("runtime.ip_address", ip_address)
+    mgr.update("runtime.mac_address", mac_address)
+    mgr.update("runtime.fde", fde)
     if hardware_type == "tdx" and nocc == "":
-        cfg = mgr.update("tdx.cid", cid)
+        mgr.update("tdx.cid", cid)
 
 
 def calculate_sev_measurment(
     vcpu, cpu_family, ovmf, kernel, initrd, cmdline, hardware_type
 ):
-    if hardware_type == "snp":
-        command = [
-            SIMPLICITEE_SNP_MEASUREMENT_TOOL,
-            "--output-format=base64",
-            f"--mode={hardware_type}",
-            f"--vcpus={vcpu}",
-            f"--vcpu-type={cpu_family}",
-            f"--ovmf={ovmf}",
-            f"--kernel={kernel}",
-            f"--initrd={initrd}",
-            f"--append={cmdline}",
-        ]
-        log.info(f"Calculating SEV-SNP measurement with command: {' '.join(command)}")
-        result = execute_local_command(
-            command, logger=log, check=True, capture_output=True
-        )
-        return result.stdout.decode().strip()
-    elif hardware_type == "sev":
-        return "SEV measurement"
-    elif hardware_type == "es":
-        return "ES measurement"
+    match hardware_type:
+        case "snp":
+            command = [
+                os.path.join(STEE_SNP_FOLDER, "sev-snp-measure", "sev-snp-measure.py"),
+                "--output-format=base64",
+                f"--mode={hardware_type}",
+                f"--vcpus={vcpu}",
+                f"--vcpu-type={cpu_family}",
+                f"--ovmf={ovmf}",
+                f"--kernel={kernel}",
+                f"--initrd={initrd}",
+                f"--append={cmdline}",
+            ]
+            log.info(
+                f"Calculating SEV-SNP measurement with command: {' '.join(command)}"
+            )
+            result = execute_local_command(
+                command, logger=log, check=True, capture_output=True
+            )
+            return result.stdout.decode().strip()
+        case "sev":
+            return "SEV measurement"
+        case "es":
+            return "ES measurement"
 
 
 async def find_free_cid(config):
@@ -640,16 +638,17 @@ async def find_free_cid(config):
 
 def create_tdx_config_for_measurement(ncpu, memory, bios, kernel, initrd, cmdline):
     # Return a JSON object containing the TDX configuration for measurement
+    MOK_FOLDER = os.path.join(STEE_TDX_FOLDER, "tdx-measure", "mok")
     config = {
         "boot_config": {
             "cpus": ncpu,
             "memory": f"{memory}M",
             "bios": f"{bios}",
-            "acpi_tables": SIMPLICITEE_TDX_MOK_ACPI_TABLES,
-            "rsdp": SIMPLICITEE_TDX_MOK_RSDP,
-            "table_loader": SIMPLICITEE_TDX_MOK_TABLE_LOADER,
-            "boot_order": SIMPLICITEE_TDX_MOK_BOOTORDER,
-            "path_boot_xxxx": SIMPLICITEE_TDX_MOK_FOLDER,
+            "acpi_tables": os.path.join(MOK_FOLDER, "acpi_tables.bin"),
+            "rsdp": os.path.join(MOK_FOLDER, "rsdp.bin"),
+            "table_loader": os.path.join(MOK_FOLDER, "table_loader.bin"),
+            "boot_order": os.path.join(MOK_FOLDER, "BootOrder.bin"),
+            "path_boot_xxxx": os.path.join(MOK_FOLDER),
         },
         "direct": {
             "kernel": f"{kernel}",
@@ -667,7 +666,18 @@ def create_tdx_config_for_measurement(ncpu, memory, bios, kernel, initrd, cmdlin
 
 
 def calculate_tdx_measurement(metadata_file):
-    command = [SIMPLICITEE_TDX_MEASUREMENT_TOOL, "--two-pass-add-pages", metadata_file]
+    command = [
+        os.path.join(
+            STEE_TDX_FOLDER,
+            "tdx-measure",
+            "cli",
+            "target",
+            "release",
+            "tdx-measure",
+        ),
+        "--two-pass-add-pages",
+        metadata_file,
+    ]
     log.info(f"Running TDX measurement with command: {' '.join(command)}")
     result = execute_local_command(command, logger=log, check=True, capture_output=True)
     measurements = {}

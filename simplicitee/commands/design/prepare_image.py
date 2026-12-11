@@ -134,16 +134,16 @@ def prepare_image(
     Prepare a cloud-init image and launch a VM.
 
     Args:
-        step_name (str): The step name used to identify the configuration folder in SIMPLICITEE_STEPS_FOLDER.
+        step_name (str): The step name used to identify the configuration folder in STEE_STEPS_FOLDER.
     """
     # Check if the step folder exists
-    step_folder_path = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name)
+    step_folder_path = os.path.join(STEE_STEPS_FOLDER, step_name)
     if not os.path.exists(step_folder_path):
         log.error(f"Step folder does not exist: {step_folder_path}")
         return
 
     # Fetch paths
-    image = os.path.join(step_folder_path, SIMPLICITEE_IMAGE_NAME)
+    image = os.path.join(step_folder_path, STEE_IMAGE_NAME)
     user_data = os.path.join(step_folder_path, "user-data")
     meta_data = os.path.join(step_folder_path, "meta-data")
 
@@ -225,7 +225,7 @@ def prepare_image(
 
     # Update the username in the config file
     log.info(f"Updating the VM username in config file to '{username}'")
-    config_file_path = os.path.join(step_folder_path, SIMPLICITEE_STEP_CONF_FILENAME)
+    config_file_path = os.path.join(step_folder_path, STEE_STEP_CONF_FILENAME)
     mgr = ConfigManager(config_file_path)
     mgr.load()
     mgr.update("vm.username", username)

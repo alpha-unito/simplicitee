@@ -130,7 +130,7 @@ def prepare_data(step_name, data_file):
     """
 
     # Check if the step folder and configuration file exist
-    step_folder_path = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name)
+    step_folder_path = os.path.join(STEE_STEPS_FOLDER, step_name)
     if not os.path.exists(step_folder_path):
         log.error(f"Step folder does not exist: {step_folder_path}")
         return
@@ -187,7 +187,7 @@ def prepare_data(step_name, data_file):
                 return 1
 
     # Load existing configuration
-    config_file_path = os.path.join(step_folder_path, SIMPLICITEE_STEP_CONF_FILENAME)
+    config_file_path = os.path.join(step_folder_path, STEE_STEP_CONF_FILENAME)
     mgr = ConfigManager(config_file_path)
     cfg = mgr.load()
 

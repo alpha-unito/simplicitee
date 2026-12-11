@@ -10,16 +10,16 @@ log = get_logger("simplicitee", level=logging.INFO)
 
 async def status(sn=None, check_remote=False):
     steps_status = {}
-    if not os.path.exists(SIMPLICITEE_STEPS_FOLDER):
+    if not os.path.exists(STEE_STEPS_FOLDER):
         log.info("No steps folder found.")
         return steps_status
-    for step_name in os.listdir(SIMPLICITEE_STEPS_FOLDER):
+    for step_name in os.listdir(STEE_STEPS_FOLDER):
         if sn and step_name != sn:
             continue
-        step_folder_path = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name)
+        step_folder_path = os.path.join(STEE_STEPS_FOLDER, step_name)
         if not os.path.isdir(step_folder_path):
             continue
-        conf_file_path = os.path.join(step_folder_path, SIMPLICITEE_STEP_CONF_FILENAME)
+        conf_file_path = os.path.join(step_folder_path, STEE_STEP_CONF_FILENAME)
         if not os.path.exists(conf_file_path):
             log.warning(f"No configuration file found for step: {step_name}")
             steps_status[step_name] = "no configuration file"

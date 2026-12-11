@@ -1,106 +1,25 @@
 import os
 
-PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
-PROJECT_UTILS = os.path.join(PROJECT_ROOT, "utils")
-PROJECT_CLOUD_INIT_TEMPLATE = os.path.join(PROJECT_UTILS, "cloud_init_template")
+STEE_HOME = os.path.expanduser(os.environ.get("STEE_HOME", "~/.simplicitee"))
+STEE_STEPS_FOLDER = os.path.join(STEE_HOME, "steps")
+STEE_STEP_CONF_FILENAME = "conf.toml"
 
-# Define the local configuration folder path and the image folder name
-SIMPLICITEE_FOLDER_NAME = ".simplicitee"
-SIMPLICITEE_FOLDER = os.path.expanduser("~/" + SIMPLICITEE_FOLDER_NAME)
-SIMPLICITEE_STEPS_FOLDER_NAME = "steps"
-SIMPLICITEE_STEPS_FOLDER = os.path.join(
-    SIMPLICITEE_FOLDER, SIMPLICITEE_STEPS_FOLDER_NAME
-)
-SIMPLICITEE_STEP_CONF_FILENAME = "conf.toml"
+STEE_OVMF_NAME = "OVMF.fd"
 
-SIMPLICITEE_IMAGES_FOLDER_NAME = "images"
-SIMPLICITEE_IMAGES_FOLDER = os.path.join(
-    SIMPLICITEE_FOLDER, SIMPLICITEE_IMAGES_FOLDER_NAME
-)
+STEE_IMAGE_NAME = "image.qcow2"
+STEE_DIRECT_KERNEL = "vmlinuz"
+STEE_DIRECT_INITRD = "initramfs.cpio"
 
-SIMPLICITEE_OVMF_NAME = "OVMF.fd"
+STEE_ENC_IMAGE_NAME = "enc.qcow2"
+STEE_ENC_DIRECT_KERNEL = "enc_vmlinuz"
+STEE_ENC_DIRECT_INITRD = "enc_initramfs.cpio"
 
-SIMPLICITEE_IMAGE_NAME = "image.qcow2"
-SIMPLICITEE_DIRECT_KERNEL = "vmlinuz"
-SIMPLICITEE_DIRECT_INITRD = "initramfs.cpio"
+STEE_INTEG_IMAGE_NAME = "integ.qcow2"
+STEE_INTEG_DIRECT_KERNEL = "integ_vmlinuz"
+STEE_INTEG_DIRECT_INITRD = "integ_initramfs.cpio"
 
-SIMPLICITEE_ENC_IMAGE_NAME = "enc.qcow2"
-SIMPLICITEE_ENC_DIRECT_KERNEL = "enc_vmlinuz"
-SIMPLICITEE_ENC_DIRECT_INITRD = "enc_initramfs.cpio"
+STEE_ROOT_LUKS_KEY_PATH = "/run/confidential-containers/cdh/luks-root.key"
+STEE_ROOT_LUKS_INTEG_KEY_PATH = "/run/confidential-containers/cdh/luks-root-integ.key"
 
-SIMPLICITEE_INTEG_IMAGE_NAME = "integ.qcow2"
-SIMPLICITEE_INTEG_DIRECT_KERNEL = "integ_vmlinuz"
-SIMPLICITEE_INTEG_DIRECT_INITRD = "integ_initramfs.cpio"
-
-SIMPLICITEE_ROOT_LUKS_KEY = "luks-root.key"
-SIMPLICITEE_ROOT_LUKS_KEY_PATH = os.path.join(
-    "/run/confidential-containers/cdh/", SIMPLICITEE_ROOT_LUKS_KEY
-)
-SIMPLICITEE_ROOT_LUKS_INTEG_KEY = "luks-root-integ.key"
-SIMPLICITEE_ROOT_LUKS_INTEG_KEY_PATH = os.path.join(
-    "/run/confidential-containers/cdh/", SIMPLICITEE_ROOT_LUKS_INTEG_KEY
-)
-
-SIMPLICITEE_NOCC_FOLDER = os.path.join(SIMPLICITEE_IMAGES_FOLDER, "nocc")
-
-SIMPLICITEE_SNP_FOLDER = os.path.join(SIMPLICITEE_IMAGES_FOLDER, "snp")
-SIMPLICITEE_SNP_MEASUREMENT_FOLDER = os.path.join(
-    SIMPLICITEE_SNP_FOLDER, "sev-snp-measure"
-)
-SIMPLICITEE_SNP_TOOL_NAME = "sev-snp-measure.py"
-SIMPLICITEE_SNP_MEASUREMENT_TOOL = os.path.join(
-    SIMPLICITEE_SNP_MEASUREMENT_FOLDER, SIMPLICITEE_SNP_TOOL_NAME
-)
-
-SIMPLICITEE_TDX_FOLDER = os.path.join(SIMPLICITEE_IMAGES_FOLDER, "tdx")
-SIMPLICITEE_TDX_MEASUREMENT_FOLDER = os.path.join(SIMPLICITEE_TDX_FOLDER, "tdx-measure")
-SIMPLICITEE_TDX_TOOL_NAME = "tdx-measure"
-SIMPLICITEE_TDX_MEASUREMENT_TOOL = os.path.join(
-    SIMPLICITEE_TDX_MEASUREMENT_FOLDER,
-    "cli",
-    "target",
-    "release",
-    SIMPLICITEE_TDX_TOOL_NAME,
-)
-# Mok files for RTMR0 measurement
-SIMPLICITEE_TDX_MOK_FOLDER = os.path.join(SIMPLICITEE_TDX_MEASUREMENT_FOLDER, "mok")
-SIMPLICITEE_TDX_MOK_ACPI_TABLES = os.path.join(
-    SIMPLICITEE_TDX_MOK_FOLDER, "acpi_tables.bin"
-)
-SIMPLICITEE_TDX_MOK_RSDP = os.path.join(SIMPLICITEE_TDX_MOK_FOLDER, "rsdp.bin")
-SIMPLICITEE_TDX_MOK_TABLE_LOADER = os.path.join(
-    SIMPLICITEE_TDX_MOK_FOLDER, "table_loader.bin"
-)
-SIMPLICITEE_TDX_MOK_BOOTORDER = os.path.join(
-    SIMPLICITEE_TDX_MOK_FOLDER, "BootOrder.bin"
-)
-
-SIMPLICITEE_ATTESTATION_FOLDER_NAME = "attestation"
-SIMPLICITEE_ATTESTATION_FOLDER = os.path.join(
-    SIMPLICITEE_FOLDER, SIMPLICITEE_ATTESTATION_FOLDER_NAME
-)
-SIMPLICITEE_RESOURCE_POLICY_FILE_NAME = "resource_policy.rego"
-SIMPLICITEE_ATTESTATION_POLICY_FILE_NAME = "attestation_policy.rego"
-SIMPLICITEE_RESOURCE_POLICY_FILE = os.path.join(
-    SIMPLICITEE_ATTESTATION_FOLDER, SIMPLICITEE_RESOURCE_POLICY_FILE_NAME
-)
-SIMPLICITEE_ATTESTATION_POLICY_FILE = os.path.join(
-    SIMPLICITEE_ATTESTATION_FOLDER, SIMPLICITEE_ATTESTATION_POLICY_FILE_NAME
-)
-SIMPLICITEE_TRUSTEE_FOLDER_NAME = "trustee"
-SIMPLICITEE_TRUSTEE_FOLDER = os.path.join(
-    SIMPLICITEE_ATTESTATION_FOLDER, SIMPLICITEE_TRUSTEE_FOLDER_NAME
-)
-SIMPLICITEE_KBS_CLIENT = os.path.join(
-    SIMPLICITEE_TRUSTEE_FOLDER, "target", "release", "kbs-client"
-)
-SIMPLICITEE_AUTH_PRIVATE_KEY = os.path.join(
-    SIMPLICITEE_TRUSTEE_FOLDER, "kbs", "config", "private.key"
-)
-SIMPLICITEE_AUTH_PUBLIC_KEY = os.path.join(
-    SIMPLICITEE_TRUSTEE_FOLDER, "kbs", "config", "public.key"
-)
-SIMPLICITEE_KBS_CERT = os.path.join(SIMPLICITEE_ATTESTATION_FOLDER, "ca.crt")
-
-SIMPLICITEE_KERNEL_CMDLINE_PATH = "/tmp/cmdline.txt"
-SIMPLICITEE_UNLOCK_DISKS_LOG_PATH = "/run/unlock_disks.log"
+STEE_SNP_FOLDER = os.path.join(STEE_HOME, "images", "snp")
+STEE_TDX_FOLDER = os.path.join(STEE_HOME, "images", "tdx")

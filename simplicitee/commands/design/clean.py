@@ -26,8 +26,8 @@ async def clean(step_name, local=False, remote=False):
 
     if remote:
         # load the configuration file
-        step_folder_path = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name)
-        conf_file_path = os.path.join(step_folder_path, SIMPLICITEE_STEP_CONF_FILENAME)
+        step_folder_path = os.path.join(STEE_STEPS_FOLDER, step_name)
+        conf_file_path = os.path.join(step_folder_path, STEE_STEP_CONF_FILENAME)
         mgr = ConfigManager(conf_file_path)
         cfg = mgr.load()
         remote_step_folder = os.path.join(cfg.remote_config.remote_home, step_name)
@@ -54,7 +54,7 @@ async def clean(step_name, local=False, remote=False):
             return
 
     if local:
-        local_step_folder = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name)
+        local_step_folder = os.path.join(STEE_STEPS_FOLDER, step_name)
         if not os.path.exists(local_step_folder):
             log.error(f"Step folder does not exist: {local_step_folder}")
             return

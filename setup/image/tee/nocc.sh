@@ -4,9 +4,9 @@ set -euo pipefail
 # Load common
 source "$(dirname -- "${BASH_SOURCE[0]}")/../../common/base.sh"
 
-OUT=${SIMPLICITEE_NOCC_DIR}/${SIMPLICITEE_IMAGE_NAME}
-KERNEL_OUT=${SIMPLICITEE_NOCC_DIR}/${SIMPLICITEE_DIRECT_KERNEL}
-INITRD_OUT=${SIMPLICITEE_NOCC_DIR}/${SIMPLICITEE_DIRECT_INITRD}
+OUT=${STEE_NOCC_DIR}/${STEE_IMAGE_NAME}
+KERNEL_OUT=${STEE_NOCC_DIR}/${STEE_DIRECT_KERNEL}
+INITRD_OUT=${STEE_NOCC_DIR}/${STEE_DIRECT_INITRD}
 NBD_DEV="${NBD_DEV:-/dev/nbd1}"
 
 # runtime state (initialized so `cleanup` is safe if `bake` exits early)
@@ -33,7 +33,7 @@ bake() {
     rm -f "$OUT"
   fi
   log_info "Copying default image to $OUT"
-  cp -f "${SIMPLICITEE_IMAGES_DIR}/${SIMPLICITEE_IMAGE_NAME}" "$OUT"
+  cp -f "${STEE_IMAGES_DIR}/${STEE_IMAGE_NAME}" "$OUT"
 
   # clean nbd and attach the image
   sudo modprobe nbd max_part=32
@@ -105,9 +105,9 @@ bake() {
   # Copying aa, cdh and unlock script in the VM
   log_info "Copying attestation config files to guest"
   sudo mkdir -p "$MNT/opt/guest-conf"
-  sudo cp "$SIMPLICITEE_AA_FILE" "$MNT/opt/guest-conf/aa.toml"
-  sudo cp "$SIMPLICITEE_CDH_FILE" "$MNT/opt/guest-conf/cdh.toml"
-  sudo cp "$SIMPLICITEE_UNLOCK_DISKS_SCRIPT" "$MNT/opt/guest-conf/unlock_disks.sh"
+  sudo cp "$STEE_AA_FILE" "$MNT/opt/guest-conf/aa.toml"
+  sudo cp "$STEE_CDH_FILE" "$MNT/opt/guest-conf/cdh.toml"
+  sudo cp "$STEE_UNLOCK_DISKS_SCRIPT" "$MNT/opt/guest-conf/unlock_disks.sh"
 
   # Chroot and bake the guest components (kernel, attestation-agent, confidential-data-hub)
   sudo chroot "$MNT" /bin/bash -eux <<'CHROOT'
@@ -231,15 +231,15 @@ build_boot() {
   if (( had_nounset )); then set -u; fi
   nice build -q --cmd-len=64436 -n $(getconf _NPROCESSORS_ONLN) -a X64 -t $GCCVERS -p OvmfPkg/OvmfPkgX64.dsc -b RELEASE
   
-  log_info "Copying OVMF file to $SIMPLICITEE_NOCC_DIR"
-  cp Build/OvmfX64/RELEASE_$GCCVERS/FV/OVMF.fd "$SIMPLICITEE_NOCC_DIR"
-  # cp Build/OvmfX64/RELEASE_GCC5/FV/OVMF_VARS.fd "$SIMPLICITEE_NOCC_DIR/OVMF_VARS.fd"
+  log_info "Copying OVMF file to $STEE_NOCC_DIR"
+  cp Build/OvmfX64/RELEASE_$GCCVERS/FV/OVMF.fd "$STEE_NOCC_DIR"
+  # cp Build/OvmfX64/RELEASE_GCC5/FV/OVMF_VARS.fd "$STEE_NOCC_DIR/OVMF_VARS.fd"
 }
 
 clean() {
   # Remove previous built components
-  log_info "Cleaning up previous built components in $SIMPLICITEE_NOCC_DIR"
-  sudo rm -rf "$SIMPLICITEE_NOCC_DIR"/* >/dev/null 2>&1 || true
+  log_info "Cleaning up previous built components in $STEE_NOCC_DIR"
+  sudo rm -rf "$STEE_NOCC_DIR"/* >/dev/null 2>&1 || true
 }
 
 cleanup() {

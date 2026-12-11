@@ -179,7 +179,7 @@ def encrypt_image(step_name, integrity=False):
     """
     log.info("Getting the hardware type from the configuration")
     config_file_path = os.path.join(
-        SIMPLICITEE_STEPS_FOLDER, step_name, SIMPLICITEE_STEP_CONF_FILENAME
+        STEE_STEPS_FOLDER, step_name, STEE_STEP_CONF_FILENAME
     )
     if not os.path.exists(config_file_path):
         log.error(f"Configuration file does not exist: {config_file_path}")
@@ -191,19 +191,15 @@ def encrypt_image(step_name, integrity=False):
     log.info(f"Detected hardware type: {hardware_type}")
 
     # Variable bindings from bash script
-    SRC_IMG = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name, SIMPLICITEE_IMAGE_NAME)
+    SRC_IMG = os.path.join(STEE_STEPS_FOLDER, step_name, STEE_IMAGE_NAME)
     if integrity:
-        DEST_IMG = os.path.join(
-            SIMPLICITEE_STEPS_FOLDER, step_name, SIMPLICITEE_INTEG_IMAGE_NAME
-        )
-        lk = SIMPLICITEE_ROOT_LUKS_INTEG_KEY
-        LUKS_KEY = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name, lk)
+        DEST_IMG = os.path.join(STEE_STEPS_FOLDER, step_name, STEE_INTEG_IMAGE_NAME)
+        lk = "luks-root-integ.key"
+        LUKS_KEY = os.path.join(STEE_STEPS_FOLDER, step_name, lk)
     else:
-        DEST_IMG = os.path.join(
-            SIMPLICITEE_STEPS_FOLDER, step_name, SIMPLICITEE_ENC_IMAGE_NAME
-        )
-        lk = SIMPLICITEE_ROOT_LUKS_KEY
-        LUKS_KEY = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name, lk)
+        DEST_IMG = os.path.join(STEE_STEPS_FOLDER, step_name, STEE_ENC_IMAGE_NAME)
+        lk = "luks-root.key"
+        LUKS_KEY = os.path.join(STEE_STEPS_FOLDER, step_name, lk)
 
     NBD_SRC = "/dev/nbd0"
     NBD_DST = "/dev/nbd1"
@@ -528,9 +524,9 @@ def encrypt_image(step_name, integrity=False):
 
         # Write crypttab
         if integrity:
-            luks_key_path = SIMPLICITEE_ROOT_LUKS_INTEG_KEY_PATH
+            luks_key_path = STEE_ROOT_LUKS_INTEG_KEY_PATH
         else:
-            luks_key_path = SIMPLICITEE_ROOT_LUKS_KEY_PATH
+            luks_key_path = STEE_ROOT_LUKS_KEY_PATH
         crypttab_content = (
             f"luksroot UUID={LUUID} {luks_key_path} luks,tries=1,initramfs\n"
         )
@@ -729,17 +725,17 @@ echo "$KVER" > /kernel.version
         initramfs_src = f"{DST_MNT}/initramfs.cpio"
         if integrity:
             kernel_dst = os.path.join(
-                SIMPLICITEE_STEPS_FOLDER, step_name, SIMPLICITEE_INTEG_DIRECT_KERNEL
+                STEE_STEPS_FOLDER, step_name, STEE_INTEG_DIRECT_KERNEL
             )
             initramfs_dst = os.path.join(
-                SIMPLICITEE_STEPS_FOLDER, step_name, SIMPLICITEE_INTEG_DIRECT_INITRD
+                STEE_STEPS_FOLDER, step_name, STEE_INTEG_DIRECT_INITRD
             )
         else:
             kernel_dst = os.path.join(
-                SIMPLICITEE_STEPS_FOLDER, step_name, SIMPLICITEE_ENC_DIRECT_KERNEL
+                STEE_STEPS_FOLDER, step_name, STEE_ENC_DIRECT_KERNEL
             )
             initramfs_dst = os.path.join(
-                SIMPLICITEE_STEPS_FOLDER, step_name, SIMPLICITEE_ENC_DIRECT_INITRD
+                STEE_STEPS_FOLDER, step_name, STEE_ENC_DIRECT_INITRD
             )
 
         # chmod 644 for kernel and initramfs

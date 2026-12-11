@@ -13,13 +13,13 @@ async def inspect_vm(step_name, quiet=True):
     if quiet:
         log.setLevel(logging.CRITICAL)
     # check if the step folder and configuration file exist
-    step_folder_path = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name)
+    step_folder_path = os.path.join(STEE_STEPS_FOLDER, step_name)
     if not os.path.exists(step_folder_path):
         log.error(f"Step folder does not exist: {step_folder_path}")
         return
 
     # load the configuration file
-    conf_file_path = os.path.join(step_folder_path, SIMPLICITEE_STEP_CONF_FILENAME)
+    conf_file_path = os.path.join(step_folder_path, STEE_STEP_CONF_FILENAME)
     mgr = ConfigManager(conf_file_path)
     cfg = mgr.load()
 

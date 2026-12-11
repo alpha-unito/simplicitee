@@ -24,53 +24,47 @@ async def move(
         return
 
     # check if the step folder and configuration file exist
-    step_folder_path = os.path.join(SIMPLICITEE_STEPS_FOLDER, step_name)
+    step_folder_path = os.path.join(STEE_STEPS_FOLDER, step_name)
     if not os.path.exists(step_folder_path):
         log.error(f"Step folder does not exist: {step_folder_path}")
         return
 
     # load the configuration file
-    conf_file_path = os.path.join(step_folder_path, SIMPLICITEE_STEP_CONF_FILENAME)
+    conf_file_path = os.path.join(step_folder_path, STEE_STEP_CONF_FILENAME)
     mgr = ConfigManager(conf_file_path)
     cfg = mgr.load()
 
-    ovmf_file_path = os.path.join(step_folder_path, SIMPLICITEE_OVMF_NAME)
+    ovmf_file_path = os.path.join(step_folder_path, STEE_OVMF_NAME)
 
-    image_file_path = os.path.join(step_folder_path, SIMPLICITEE_IMAGE_NAME)
-    kernel_path = os.path.join(step_folder_path, SIMPLICITEE_DIRECT_KERNEL)
-    initrd_path = os.path.join(step_folder_path, SIMPLICITEE_DIRECT_INITRD)
+    image_file_path = os.path.join(step_folder_path, STEE_IMAGE_NAME)
+    kernel_path = os.path.join(step_folder_path, STEE_DIRECT_KERNEL)
+    initrd_path = os.path.join(step_folder_path, STEE_DIRECT_INITRD)
 
-    enc_image_file_path = os.path.join(step_folder_path, SIMPLICITEE_ENC_IMAGE_NAME)
-    enc_kernel_path = os.path.join(step_folder_path, SIMPLICITEE_ENC_DIRECT_KERNEL)
-    enc_initrd_path = os.path.join(step_folder_path, SIMPLICITEE_ENC_DIRECT_INITRD)
+    enc_image_file_path = os.path.join(step_folder_path, STEE_ENC_IMAGE_NAME)
+    enc_kernel_path = os.path.join(step_folder_path, STEE_ENC_DIRECT_KERNEL)
+    enc_initrd_path = os.path.join(step_folder_path, STEE_ENC_DIRECT_INITRD)
 
-    integ_image_file_path = os.path.join(step_folder_path, SIMPLICITEE_INTEG_IMAGE_NAME)
-    integ_kernel_path = os.path.join(step_folder_path, SIMPLICITEE_INTEG_DIRECT_KERNEL)
-    integ_initrd_path = os.path.join(step_folder_path, SIMPLICITEE_INTEG_DIRECT_INITRD)
+    integ_image_file_path = os.path.join(step_folder_path, STEE_INTEG_IMAGE_NAME)
+    integ_kernel_path = os.path.join(step_folder_path, STEE_INTEG_DIRECT_KERNEL)
+    integ_initrd_path = os.path.join(step_folder_path, STEE_INTEG_DIRECT_INITRD)
 
     remote_step_folder = os.path.join(cfg.remote_config.remote_home, step_name)
-    remote_step_ovmf = os.path.join(remote_step_folder, SIMPLICITEE_OVMF_NAME)
+    remote_step_ovmf = os.path.join(remote_step_folder, STEE_OVMF_NAME)
 
-    remote_step_image = os.path.join(remote_step_folder, SIMPLICITEE_IMAGE_NAME)
-    remote_step_kernel = os.path.join(remote_step_folder, SIMPLICITEE_DIRECT_KERNEL)
-    remote_step_initrd = os.path.join(remote_step_folder, SIMPLICITEE_DIRECT_INITRD)
+    remote_step_image = os.path.join(remote_step_folder, STEE_IMAGE_NAME)
+    remote_step_kernel = os.path.join(remote_step_folder, STEE_DIRECT_KERNEL)
+    remote_step_initrd = os.path.join(remote_step_folder, STEE_DIRECT_INITRD)
 
-    remote_step_enc_image = os.path.join(remote_step_folder, SIMPLICITEE_ENC_IMAGE_NAME)
-    remote_step_enc_kernel = os.path.join(
-        remote_step_folder, SIMPLICITEE_ENC_DIRECT_KERNEL
-    )
-    remote_step_enc_initrd = os.path.join(
-        remote_step_folder, SIMPLICITEE_ENC_DIRECT_INITRD
-    )
+    remote_step_enc_image = os.path.join(remote_step_folder, STEE_ENC_IMAGE_NAME)
+    remote_step_enc_kernel = os.path.join(remote_step_folder, STEE_ENC_DIRECT_KERNEL)
+    remote_step_enc_initrd = os.path.join(remote_step_folder, STEE_ENC_DIRECT_INITRD)
 
-    remote_step_integ_image = os.path.join(
-        remote_step_folder, SIMPLICITEE_INTEG_IMAGE_NAME
-    )
+    remote_step_integ_image = os.path.join(remote_step_folder, STEE_INTEG_IMAGE_NAME)
     remote_step_integ_kernel = os.path.join(
-        remote_step_folder, SIMPLICITEE_INTEG_DIRECT_KERNEL
+        remote_step_folder, STEE_INTEG_DIRECT_KERNEL
     )
     remote_step_integ_initrd = os.path.join(
-        remote_step_folder, SIMPLICITEE_INTEG_DIRECT_INITRD
+        remote_step_folder, STEE_INTEG_DIRECT_INITRD
     )
 
     # create the remote directory for the step

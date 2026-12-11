@@ -5,35 +5,35 @@ set -euo pipefail
 source "$(dirname -- "${BASH_SOURCE[0]}")/common/base.sh"
 
 TRUSTEE_VERSION="v0.14.0"
-CA_KEY="${CA_KEY:-$SIMPLICITEE_ATTESTATION_DIR/ca.key}"
-CA_CERT="${CA_CERT:-$SIMPLICITEE_ATTESTATION_DIR/ca.crt}"
-KBS_SERVER_KEY="${KBS_SERVER_KEY:-$SIMPLICITEE_ATTESTATION_DIR/kbs_server.key}"
-KBS_CSR="${KBS_CSR:-$SIMPLICITEE_ATTESTATION_DIR/kbs_server.csr}"
-KBS_SERVER_CERT="${KBS_SERVER_CERT:-$SIMPLICITEE_ATTESTATION_DIR/kbs_server.crt}"
-KBS_CLIENT="${KBS_CLIENT:-$SIMPLICITEE_TRUSTEE_DIR/target/release/kbs-client}"
-AUTH_PRIVATE_KEY="${AUTH_PRIVATE_KEY:-$SIMPLICITEE_TRUSTEE_DIR/kbs/config/private.key}"
-AUTH_PUBLIC_KEY="${AUTH_PUBLIC_KEY:-$SIMPLICITEE_TRUSTEE_DIR/kbs/config/public.pub}"
-INITIAL_KBS_CONFIG_FILE="${INITIAL_KBS_CONFIG_FILE:-$SIMPLICITEE_TRUSTEE_DIR/kbs/config/docker-compose/kbs-config.toml}"
+CA_KEY="${CA_KEY:-$STEE_ATTESTATION_DIR/ca.key}"
+CA_CERT="${CA_CERT:-$STEE_ATTESTATION_DIR/ca.crt}"
+KBS_SERVER_KEY="${KBS_SERVER_KEY:-$STEE_ATTESTATION_DIR/kbs_server.key}"
+KBS_CSR="${KBS_CSR:-$STEE_ATTESTATION_DIR/kbs_server.csr}"
+KBS_SERVER_CERT="${KBS_SERVER_CERT:-$STEE_ATTESTATION_DIR/kbs_server.crt}"
+KBS_CLIENT="${KBS_CLIENT:-$STEE_TRUSTEE_DIR/target/release/kbs-client}"
+AUTH_PRIVATE_KEY="${AUTH_PRIVATE_KEY:-$STEE_TRUSTEE_DIR/kbs/config/private.key}"
+AUTH_PUBLIC_KEY="${AUTH_PUBLIC_KEY:-$STEE_TRUSTEE_DIR/kbs/config/public.pub}"
+INITIAL_KBS_CONFIG_FILE="${INITIAL_KBS_CONFIG_FILE:-$STEE_TRUSTEE_DIR/kbs/config/docker-compose/kbs-config.toml}"
 
 # Set to 1 to run trustee components in debug mode
 DEBUG="${DEBUG:-1}" 
 
 # Cleaning function
 clean() {
-  if [ -d "$SIMPLICITEE_TRUSTEE_DIR" ]; then
+  if [ -d "$STEE_TRUSTEE_DIR" ]; then
     need docker compose
-    cd "$SIMPLICITEE_TRUSTEE_DIR"
+    cd "$STEE_TRUSTEE_DIR"
     log_info "Removing trustee components"
     docker compose down --rmi all
-    log_info "Removing trustee build dir %s" "$SIMPLICITEE_TRUSTEE_DIR"
-    sudo rm -rf "$SIMPLICITEE_TRUSTEE_DIR"
+    log_info "Removing trustee build dir %s" "$STEE_TRUSTEE_DIR"
+    sudo rm -rf "$STEE_TRUSTEE_DIR"
   fi
-  sudo rm -f "$SIMPLICITEE_ATTESTATION_DIR"/*
+  sudo rm -f "$STEE_ATTESTATION_DIR"/*
 }
 
 start(){
   need docker compose
-  cd "$SIMPLICITEE_TRUSTEE_DIR"
+  cd "$STEE_TRUSTEE_DIR"
   if docker compose ps --status=running --services --quiet | grep -q .; then
     log_info "trustee services are already running. If you want to re-start them run 'make stop_attestation' first"
     exit 0
@@ -49,14 +49,14 @@ start(){
     docker compose up -d
   fi
   log_info "Setting default attestation policy in KBS"
-  $KBS_CLIENT --cert-file $CA_CERT --url "https://127.0.0.1:4433" config --auth-private-key $AUTH_PRIVATE_KEY set-attestation-policy --policy-file  $SIMPLICITEE_ATTESTATION_POLICY_FILE --id default_cpu
-  $KBS_CLIENT --cert-file $CA_CERT --url "https://127.0.0.1:4433" config --auth-private-key $AUTH_PRIVATE_KEY set-attestation-policy --policy-file  $SIMPLICITEE_ATTESTATION_POLICY_FILE --id default
+  $KBS_CLIENT --cert-file $CA_CERT --url "https://127.0.0.1:4433" config --auth-private-key $AUTH_PRIVATE_KEY set-attestation-policy --policy-file  $STEE_ATTESTATION_POLICY_FILE --id default_cpu
+  $KBS_CLIENT --cert-file $CA_CERT --url "https://127.0.0.1:4433" config --auth-private-key $AUTH_PRIVATE_KEY set-attestation-policy --policy-file  $STEE_ATTESTATION_POLICY_FILE --id default
   log_info "trustee components started"
 }
 
 stop(){
   need docker compose
-  cd "$SIMPLICITEE_TRUSTEE_DIR"
+  cd "$STEE_TRUSTEE_DIR"
   log_info "Stopping trustee components"
   docker compose stop
   log_info "trustee components stopped"
@@ -64,7 +64,7 @@ stop(){
 
 status(){
   need docker compose
-  cd "$SIMPLICITEE_TRUSTEE_DIR"
+  cd "$STEE_TRUSTEE_DIR"
   docker compose ps
 }
 
@@ -81,34 +81,34 @@ build(){
   HOST_IP="$1"
 
   # copy configuration files
-  log_info "Copying configuration files to $SIMPLICITEE_ATTESTATION_DIR"
-  cp "$BASE_UNLOCK_DISKS_SCRIPT" "$SIMPLICITEE_UNLOCK_DISKS_SCRIPT"
+  log_info "Copying configuration files to $STEE_ATTESTATION_DIR"
+  cp "$BASE_UNLOCK_DISKS_SCRIPT" "$STEE_UNLOCK_DISKS_SCRIPT"
   sed -e "s/AS_IP/${HOST_IP}/g" \
-  -e "s/AS_PORT/${SIMPLICITEE_AS_PORT}/g" \
+  -e "s/AS_PORT/${STEE_AS_PORT}/g" \
   -e "s/KBS_IP/${HOST_IP}/g" \
-  -e "s/KBS_PORT/${SIMPLICITEE_KBS_PORT}/g" \
-  "$BASE_AA_TEMPLATE" > "$SIMPLICITEE_AA_FILE"
+  -e "s/KBS_PORT/${STEE_KBS_PORT}/g" \
+  "$BASE_AA_TEMPLATE" > "$STEE_AA_FILE"
 
   sed -e "s|KBS_IP|$HOST_IP|g" \
-  -e "s|KBS_PORT|$SIMPLICITEE_KBS_PORT|g" \
-  "$BASE_CDH_TEMPLATE" > "$SIMPLICITEE_CDH_FILE"
+  -e "s|KBS_PORT|$STEE_KBS_PORT|g" \
+  "$BASE_CDH_TEMPLATE" > "$STEE_CDH_FILE"
   
-  log_info "Copying $BASE_KBS_CONFIG_FILE to kbs_config.toml to $SIMPLICITEE_KBS_CONFIG_FILE"
-  cp "$BASE_KBS_CONFIG_FILE" "$SIMPLICITEE_KBS_CONFIG_FILE"
+  log_info "Copying $BASE_KBS_CONFIG_FILE to kbs_config.toml to $STEE_KBS_CONFIG_FILE"
+  cp "$BASE_KBS_CONFIG_FILE" "$STEE_KBS_CONFIG_FILE"
 
-  log_info "Copying $BASE_RESOURCE_POLICY_FILE to $SIMPLICITEE_RESOURCE_POLICY_FILE"
-  cp "$BASE_RESOURCE_POLICY_FILE" "$SIMPLICITEE_RESOURCE_POLICY_FILE"
+  log_info "Copying $BASE_RESOURCE_POLICY_FILE to $STEE_RESOURCE_POLICY_FILE"
+  cp "$BASE_RESOURCE_POLICY_FILE" "$STEE_RESOURCE_POLICY_FILE"
 
-  log_info "Copying $BASE_ATTESTATION_POLICY_FILE to $SIMPLICITEE_ATTESTATION_POLICY_FILE"
-  cp "$BASE_ATTESTATION_POLICY_FILE" "$SIMPLICITEE_ATTESTATION_POLICY_FILE"
+  log_info "Copying $BASE_ATTESTATION_POLICY_FILE to $STEE_ATTESTATION_POLICY_FILE"
+  cp "$BASE_ATTESTATION_POLICY_FILE" "$STEE_ATTESTATION_POLICY_FILE"
 
   # Clone trustee repo if not already present
-  if [ ! -d "$SIMPLICITEE_TRUSTEE_DIR" ]; then
-    git clone --branch "$TRUSTEE_VERSION" --single-branch https://github.com/confidential-containers/trustee.git "$SIMPLICITEE_TRUSTEE_DIR"
+  if [ ! -d "$STEE_TRUSTEE_DIR" ]; then
+    git clone --branch "$TRUSTEE_VERSION" --single-branch https://github.com/confidential-containers/trustee.git "$STEE_TRUSTEE_DIR"
 
     # Applying patches to trustee codebase
     log_info "Applying patches to trustee codebase"
-    cd "$SIMPLICITEE_TRUSTEE_DIR"
+    cd "$STEE_TRUSTEE_DIR"
     git apply "$BASE_KBS_PATCH_FILE"
 
     # Replacing admin key (used later to update resources and policies)
@@ -118,7 +118,7 @@ build(){
     # Replacing kbs config file
     log_info "Replacing kbs config file at %s" "$INITIAL_KBS_CONFIG_FILE"
     rm -f "$INITIAL_KBS_CONFIG_FILE"
-    cp "$SIMPLICITEE_KBS_CONFIG_FILE" "$INITIAL_KBS_CONFIG_FILE"
+    cp "$STEE_KBS_CONFIG_FILE" "$INITIAL_KBS_CONFIG_FILE"
 
   # Generating local CA and KBS server certificates
   log_info "Generating local root CA key for KBS"
@@ -128,7 +128,7 @@ build(){
     log_info "Generating KBS server key"
     openssl genrsa -out "${KBS_SERVER_KEY}" 2048
   # Create OpenSSL extension file to include SANs for HOST_IP and 127.0.0.1
-  KBS_EXT_FILE="${SIMPLICITEE_ATTESTATION_DIR}/kbs_server_ext.cnf"
+  KBS_EXT_FILE="${STEE_ATTESTATION_DIR}/kbs_server_ext.cnf"
   log_info "Writing OpenSSL SAN config to %s (HOST_IP=%s)" "$KBS_EXT_FILE" "$HOST_IP"
   cat > "$KBS_EXT_FILE" <<EOF
 [ req ]
@@ -158,19 +158,19 @@ EOF
 
     # Update docker-compose to use HTTPS for KBS
     log_info "Replacing the Docker Compose template to enable HTTPS for KBS"
-    cp "$BASE_COMPOSE_TEMPLATE" "$SIMPLICITEE_TRUSTEE_DIR/docker-compose.yml"
+    cp "$BASE_COMPOSE_TEMPLATE" "$STEE_TRUSTEE_DIR/docker-compose.yml"
     log_info "Replacing paths in volumes for kbs server key and certificate in docker-compose.yml"
-    sed -i "s|LOCAL_KBS_SERVER_KEY_PATH|${KBS_SERVER_KEY}|g" "$SIMPLICITEE_TRUSTEE_DIR/docker-compose.yml"
-    sed -i "s|LOCAL_KBS_SERVER_CERT_PATH|${KBS_SERVER_CERT}|g" "$SIMPLICITEE_TRUSTEE_DIR/docker-compose.yml"
+    sed -i "s|LOCAL_KBS_SERVER_KEY_PATH|${KBS_SERVER_KEY}|g" "$STEE_TRUSTEE_DIR/docker-compose.yml"
+    sed -i "s|LOCAL_KBS_SERVER_CERT_PATH|${KBS_SERVER_CERT}|g" "$STEE_TRUSTEE_DIR/docker-compose.yml"
 
   # Update aa.toml and cdh.toml to include the CA certificate (trusted root)
   # Clients validate the KBS server cert against this root; using CA avoids pinning the leaf cert.
   log_info "Updating Attestation Agent and Confidential Data Hub configuration files to include KBS CA certificate"
   BODY=$(awk '/-----BEGIN CERTIFICATE-----/{f=1;next}/-----END CERTIFICATE-----/{f=0}f' "${CA_CERT}" | tr -d '\n')
-    awk -v b="$BODY" '{gsub(/KBS_CERTIFICATE_STRING/, b)}1' "$SIMPLICITEE_AA_FILE" > "$SIMPLICITEE_AA_FILE.tmp" && mv "$SIMPLICITEE_AA_FILE.tmp" "$SIMPLICITEE_AA_FILE"
-    awk -v b="$BODY" '{gsub(/KBS_CERTIFICATE_STRING/, b)}1' "$SIMPLICITEE_CDH_FILE" > "$SIMPLICITEE_CDH_FILE.tmp" && mv "$SIMPLICITEE_CDH_FILE.tmp" "$SIMPLICITEE_CDH_FILE"
+    awk -v b="$BODY" '{gsub(/KBS_CERTIFICATE_STRING/, b)}1' "$STEE_AA_FILE" > "$STEE_AA_FILE.tmp" && mv "$STEE_AA_FILE.tmp" "$STEE_AA_FILE"
+    awk -v b="$BODY" '{gsub(/KBS_CERTIFICATE_STRING/, b)}1' "$STEE_CDH_FILE" > "$STEE_CDH_FILE.tmp" && mv "$STEE_CDH_FILE.tmp" "$STEE_CDH_FILE"
   else
-    log_info "trustee repository already exists at %s, if you want to re-build it run 'make clean_attestation'" "$SIMPLICITEE_TRUSTEE_DIR"
+    log_info "trustee repository already exists at %s, if you want to re-build it run 'make clean_attestation'" "$STEE_TRUSTEE_DIR"
     exit 0
   fi
 
