@@ -2,10 +2,14 @@ import logging
 import os
 import shutil
 
-from simplicitee import *
-from simplicitee.utils import get_logger
-from simplicitee.utils.configuration_file import *
-from simplicitee.utils.ssh import *
+from simplicitee.utils import get_logger, paths
+from simplicitee.utils.configuration_file import ConfigManager
+from simplicitee.utils.ssh import (
+    create_ssh_command,
+    decode_output,
+    decode_ssh_returncode,
+    execute_command,
+)
 
 log = get_logger("simplicitee", level=logging.INFO)
 
@@ -26,10 +30,8 @@ async def clean(step_name, local=False, remote=False):
 
     if remote:
         # load the configuration file
-        step_folder_path = os.path.join(STEE_STEPS_FOLDER, step_name)
-        conf_file_path = os.path.join(step_folder_path, STEE_STEP_CONF_FILENAME)
-        mgr = ConfigManager(conf_file_path)
-        cfg = mgr.load()
+        conf_file_path = paths.get_step_config_file(step_name)
+        cfg = ConfigManager(conf_file_path).load()
         remote_step_folder = os.path.join(cfg.remote_config.remote_home, step_name)
         log.info(f"Removing remote step folder: {remote_step_folder}")
         ssh_command = create_ssh_command(
@@ -54,7 +56,7 @@ async def clean(step_name, local=False, remote=False):
             return
 
     if local:
-        local_step_folder = os.path.join(STEE_STEPS_FOLDER, step_name)
+        local_step_folder = paths.get_step_folder(step_name)
         if not os.path.exists(local_step_folder):
             log.error(f"Step folder does not exist: {local_step_folder}")
             return

@@ -4,12 +4,29 @@ import logging
 import os
 import tempfile
 
-from simplicitee import *
+from simplicitee import (
+    STEE_DIRECT_INITRD,
+    STEE_DIRECT_KERNEL,
+    STEE_ENC_DIRECT_INITRD,
+    STEE_ENC_DIRECT_KERNEL,
+    STEE_ENC_IMAGE_NAME,
+    STEE_IMAGE_NAME,
+    STEE_INTEG_DIRECT_INITRD,
+    STEE_INTEG_DIRECT_KERNEL,
+    STEE_INTEG_IMAGE_NAME,
+    STEE_OVMF_NAME,
+)
 from simplicitee.commands.runtime.exec import execute_on_vm
-from simplicitee.utils import get_logger
-from simplicitee.utils.configuration_file import *
-from simplicitee.utils.policy_resource import *
-from simplicitee.utils.ssh import *
+from simplicitee.utils import get_logger, paths
+from simplicitee.utils.configuration_file import ConfigManager
+from simplicitee.utils.policy_resource import Cpu0Token, RegoResourcePolicyFile
+from simplicitee.utils.ssh import (
+    create_ssh_command,
+    decode_output,
+    decode_ssh_returncode,
+    execute_command,
+    execute_local_command,
+)
 
 log = get_logger("simplicitee", level=logging.INFO)
 
@@ -19,7 +36,7 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
     Deploy a VM image.
 
     Args:
-        step_name (str): The step name used to identify the configuration folder in STEE_STEPS_FOLDER.
+        step_name (str): The step name used to identify the configuration folder under the steps folder.
         vcpu (int): Number of vCPUs to allocate for the VM.
         memory (int): Amount of memory to allocate for the VM in bytes.
         ip_address (str): Static IP address to assign to the VM.
@@ -35,13 +52,13 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
         nocc = extra["extra"].get("nocc", "")
 
     # check that step folder exists
-    step_folder_path = os.path.join(STEE_STEPS_FOLDER, step_name)
+    step_folder_path = paths.get_step_folder(step_name)
     if not os.path.exists(step_folder_path):
         log.error(f"Step folder does not exist: {step_folder_path}")
         return
 
     # load the configuration file
-    conf_file_path = os.path.join(step_folder_path, STEE_STEP_CONF_FILENAME)
+    conf_file_path = paths.get_step_config_file(step_name)
     mgr = ConfigManager(conf_file_path)
     cfg = mgr.load()
 
@@ -72,7 +89,7 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
         step_kernel = os.path.join(step_folder_path, STEE_ENC_DIRECT_KERNEL)
         step_initrd = os.path.join(step_folder_path, STEE_ENC_DIRECT_INITRD)
         luksUUID = cfg.vm.luksUUID
-        luks_key_path = STEE_ROOT_LUKS_KEY_PATH
+        luks_key_path = paths.get_luks_key_path(False)
     elif fde == "integ":
         remote_step_image = os.path.join(remote_step_folder_path, STEE_INTEG_IMAGE_NAME)
         remote_step_kernel = os.path.join(
@@ -84,7 +101,7 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
         step_kernel = os.path.join(step_folder_path, STEE_INTEG_DIRECT_KERNEL)
         step_initrd = os.path.join(step_folder_path, STEE_INTEG_DIRECT_INITRD)
         luksUUID = cfg.vm.luksUUID_integrity
-        luks_key_path = STEE_ROOT_LUKS_INTEG_KEY_PATH
+        luks_key_path = paths.get_luks_key_path(True)
     else:
         remote_step_image = os.path.join(remote_step_folder_path, STEE_IMAGE_NAME)
         remote_step_kernel = os.path.join(remote_step_folder_path, STEE_DIRECT_KERNEL)
@@ -251,7 +268,7 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
     cmdline_for_measurement = cmdline_for_measurement.strip()
 
     resource_policy_file = os.path.join(
-        STEE_HOME, "attestation", "resource_policy.rego"
+        paths.get_home(), "attestation", "resource_policy.rego"
     )
     if hardware_type == "nocc":
         log.info("Deploying VM in no-CC mode")
@@ -574,7 +591,11 @@ def calculate_sev_measurment(
     match hardware_type:
         case "snp":
             command = [
-                os.path.join(STEE_SNP_FOLDER, "sev-snp-measure", "sev-snp-measure.py"),
+                os.path.join(
+                    paths.get_images_folder("snp"),
+                    "sev-snp-measure",
+                    "sev-snp-measure.py",
+                ),
                 "--output-format=base64",
                 f"--mode={hardware_type}",
                 f"--vcpus={vcpu}",
@@ -638,7 +659,7 @@ async def find_free_cid(config):
 
 def create_tdx_config_for_measurement(ncpu, memory, bios, kernel, initrd, cmdline):
     # Return a JSON object containing the TDX configuration for measurement
-    MOK_FOLDER = os.path.join(STEE_TDX_FOLDER, "tdx-measure", "mok")
+    MOK_FOLDER = os.path.join(paths.get_images_folder("tdx"), "tdx-measure", "mok")
     config = {
         "boot_config": {
             "cpus": ncpu,
@@ -668,7 +689,7 @@ def create_tdx_config_for_measurement(ncpu, memory, bios, kernel, initrd, cmdlin
 def calculate_tdx_measurement(metadata_file):
     command = [
         os.path.join(
-            STEE_TDX_FOLDER,
+            paths.get_images_folder("tdx"),
             "tdx-measure",
             "cli",
             "target",

@@ -1,10 +1,15 @@
 import logging
 import os
 
-from simplicitee import *
-from simplicitee.utils import get_logger
-from simplicitee.utils.configuration_file import *
-from simplicitee.utils.ssh import *
+from simplicitee.utils import get_logger, paths
+from simplicitee.utils.configuration_file import ConfigManager
+from simplicitee.utils.ssh import (
+    create_ssh_command,
+    decode_output,
+    decode_ssh_returncode,
+    execute_command,
+    execute_local_command,
+)
 
 log = get_logger("simplicitee", level=logging.INFO)
 
@@ -15,13 +20,13 @@ async def replicate(step_name, nreplicas, local=False, remote=False):
         return
 
     # check that step folder exists
-    step_folder_path = os.path.join(STEE_STEPS_FOLDER, step_name)
+    step_folder_path = paths.get_step_folder(step_name)
     if not os.path.exists(step_folder_path):
         log.error(f"Step folder does not exist: {step_folder_path}")
         return
 
     # load the configuration file
-    conf_file_path = os.path.join(step_folder_path, STEE_STEP_CONF_FILENAME)
+    conf_file_path = paths.get_step_config_file(step_name)
     mgr = ConfigManager(conf_file_path)
     cfg = mgr.load()
 
@@ -67,7 +72,7 @@ async def replicate(step_name, nreplicas, local=False, remote=False):
                 f"Starting replica {i+1}/{nreplicas} for step '{step_name}' locally"
             )
             # Use rsync to preserve permissions and owners and exclude qcow2 images
-            replica_local_dest = os.path.join(STEE_STEPS_FOLDER, f"{step_name}_{i+1}")
+            replica_local_dest = paths.get_step_folder(f"{step_name}_{i+1}")
             replica_command_local = [
                 "sudo",
                 "rsync",
@@ -79,9 +84,7 @@ async def replicate(step_name, nreplicas, local=False, remote=False):
             execute_local_command(replica_command_local, logger=log)
 
             # Clean runtime in the configuration file of the replica
-            replica_conf_file_path = os.path.join(
-                replica_local_dest, STEE_STEP_CONF_FILENAME
-            )
+            replica_conf_file_path = paths.get_step_config_file(f"{step_name}_{i+1}")
             replica_mgr = ConfigManager(replica_conf_file_path)
             replica_mgr.load()
             replica_mgr.update("runtime.vcpu", 0)

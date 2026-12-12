@@ -4,9 +4,14 @@ from datetime import datetime
 from importlib.resources import as_file, files
 from shutil import copy2, rmtree
 
-from simplicitee import *
-from simplicitee.utils import get_logger
-from simplicitee.utils.configuration_file import *
+from simplicitee import (
+    STEE_DIRECT_INITRD,
+    STEE_DIRECT_KERNEL,
+    STEE_IMAGE_NAME,
+    STEE_OVMF_NAME,
+)
+from simplicitee.utils import get_logger, paths
+from simplicitee.utils.configuration_file import ConfigManager
 
 log = get_logger("simplicitee", level=logging.INFO)
 
@@ -21,7 +26,7 @@ def init(
     hardware_opts=None,
 ):
     """
-    Initialize a new configuration file in the STEE_STEPS_FOLDER.
+    Initialize a new configuration file in the steps folder.
 
     This function creates a new folder named with the current timestamp
     and stores a configuration file named 'conf.toml' inside it. The file
@@ -41,7 +46,7 @@ def init(
         folder_name = step_name
     else:
         folder_name = timestamp
-    step_folder_path = os.path.join(STEE_STEPS_FOLDER, folder_name)
+    step_folder_path = paths.get_step_folder(folder_name)
 
     # if the folder already exists, log an error and return
     if os.path.exists(step_folder_path):
@@ -50,7 +55,7 @@ def init(
     os.makedirs(step_folder_path, exist_ok=True)
 
     # Define the file name as 'conf.toml' inside the timestamp folder
-    file_path = os.path.join(step_folder_path, STEE_STEP_CONF_FILENAME)
+    file_path = paths.get_step_config_file(folder_name)
 
     try:
         # Create a new config
@@ -65,7 +70,7 @@ def init(
         mgr.update(
             "attestation.kbs_client",
             os.path.join(
-                STEE_HOME,
+                paths.get_home(),
                 "attestation",
                 "trustee",
                 "target",
@@ -76,7 +81,7 @@ def init(
         mgr.update(
             "attestation.kbs_admin_key",
             os.path.join(
-                STEE_HOME,
+                paths.get_home(),
                 "attestation",
                 "trustee",
                 "kbs",
@@ -86,26 +91,26 @@ def init(
         )
         mgr.update(
             "attestation.kbs_cert_file",
-            os.path.join(STEE_HOME, "attestation", "ca.crt"),
+            os.path.join(paths.get_home(), "attestation", "ca.crt"),
         )
         # Always pass hardware_opts to set_hardware_type
         hardware_opts = hardware_opts or {}
         mgr.set_hardware_type(hardware_type, **hardware_opts)
 
         # based on hardware_type copy the right image in the step folder
+        images_folder = paths.get_images_folder(hardware_type)
         match hardware_type:
             case "nocc":
-                nocc_folder = os.path.join(STEE_HOME, "images", "nocc")
                 log.info(f"Copying NOCC image to {step_folder_path}")
-                path_image = os.path.join(nocc_folder, STEE_IMAGE_NAME)
+                path_image = os.path.join(images_folder, STEE_IMAGE_NAME)
                 copy2(path_image, step_folder_path)
                 log.info(f"Copying OVMF files to {step_folder_path}")
-                path_ovmf_code = os.path.join(nocc_folder, STEE_OVMF_NAME)
+                path_ovmf_code = os.path.join(images_folder, STEE_OVMF_NAME)
                 copy2(path_ovmf_code, step_folder_path)
                 log.info(f"Copying direct kernel and initrd to {step_folder_path}")
-                path_kernel = os.path.join(nocc_folder, STEE_DIRECT_KERNEL)
+                path_kernel = os.path.join(images_folder, STEE_DIRECT_KERNEL)
                 copy2(path_kernel, step_folder_path)
-                path_initrd = os.path.join(nocc_folder, STEE_DIRECT_INITRD)
+                path_initrd = os.path.join(images_folder, STEE_DIRECT_INITRD)
                 copy2(path_initrd, step_folder_path)
             case "snp":
                 if not hardware_opts.get("cpu_family"):
@@ -114,29 +119,29 @@ def init(
                     )
                     return timestamp
                 log.info(f"Copying SNP image to {step_folder_path}")
-                path_image = os.path.join(STEE_SNP_FOLDER, STEE_IMAGE_NAME)
+                path_image = os.path.join(images_folder, STEE_IMAGE_NAME)
                 copy2(path_image, step_folder_path)
                 log.info(f"Copying OVMF files to {step_folder_path}")
-                path_ovmf_code = os.path.join(STEE_SNP_FOLDER, STEE_OVMF_NAME)
+                path_ovmf_code = os.path.join(images_folder, STEE_OVMF_NAME)
                 copy2(path_ovmf_code, step_folder_path)
                 log.info(f"Copying direct kernel and initrd to {step_folder_path}")
-                path_kernel = os.path.join(STEE_SNP_FOLDER, STEE_DIRECT_KERNEL)
+                path_kernel = os.path.join(images_folder, STEE_DIRECT_KERNEL)
                 copy2(path_kernel, step_folder_path)
-                path_initrd = os.path.join(STEE_SNP_FOLDER, STEE_DIRECT_INITRD)
+                path_initrd = os.path.join(images_folder, STEE_DIRECT_INITRD)
                 copy2(path_initrd, step_folder_path)
             case "tdx":
                 if "cid" not in hardware_opts:
                     hardware_opts["cid"] = 0
                 log.info(f"Copying TDX image to {step_folder_path}")
-                path_image = os.path.join(STEE_TDX_FOLDER, STEE_IMAGE_NAME)
+                path_image = os.path.join(images_folder, STEE_IMAGE_NAME)
                 copy2(path_image, step_folder_path)
                 log.info(f"Copying OVMF files to {step_folder_path}")
-                path_ovmf_code = os.path.join(STEE_TDX_FOLDER, STEE_OVMF_NAME)
+                path_ovmf_code = os.path.join(images_folder, STEE_OVMF_NAME)
                 copy2(path_ovmf_code, step_folder_path)
                 log.info(f"Copying direct kernel and initrd to {step_folder_path}")
-                path_kernel = os.path.join(STEE_TDX_FOLDER, STEE_DIRECT_KERNEL)
+                path_kernel = os.path.join(images_folder, STEE_DIRECT_KERNEL)
                 copy2(path_kernel, step_folder_path)
-                path_initrd = os.path.join(STEE_TDX_FOLDER, STEE_DIRECT_INITRD)
+                path_initrd = os.path.join(images_folder, STEE_DIRECT_INITRD)
                 copy2(path_initrd, step_folder_path)
             case _:
                 log.error(f"Unknown hardware type '{hardware_type}'. No image copied.")
