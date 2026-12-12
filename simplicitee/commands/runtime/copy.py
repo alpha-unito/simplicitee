@@ -1,8 +1,7 @@
 import logging
 import os
 
-from simplicitee import STEE_STEP_CONF_FILENAME, STEE_STEPS_FOLDER
-from simplicitee.utils import get_logger
+from simplicitee.utils import get_logger, paths
 from simplicitee.utils.configuration_file import ConfigManager
 from simplicitee.utils.ssh import (
     create_copy_remote_command,
@@ -72,11 +71,11 @@ async def copy(step_name, local_file, remote_file, tool="scp", fetch=False):
     Returns a tuple `(stdout, returncode)` on success, raises on fatal errors.
     """
     # validate step folder and load its configuration so we can reuse ssh settings
-    step_folder_path = os.path.join(STEE_STEPS_FOLDER, step_name)
+    step_folder_path = paths.get_step_folder(step_name)
     if not os.path.exists(step_folder_path):
         raise FileNotFoundError(f"Step folder does not exist: {step_folder_path}")
 
-    conf_file_path = os.path.join(step_folder_path, STEE_STEP_CONF_FILENAME)
+    conf_file_path = paths.get_step_config_file(step_name)
     mgr = ConfigManager(conf_file_path)
     cfg = mgr.load()
 

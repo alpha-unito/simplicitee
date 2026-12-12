@@ -6,9 +6,9 @@ import threading
 import time
 from shutil import copy2
 
-from simplicitee import *
-from simplicitee.utils import get_logger
-from simplicitee.utils.configuration_file import *
+from simplicitee import STEE_IMAGE_NAME
+from simplicitee.utils import get_logger, paths
+from simplicitee.utils.configuration_file import ConfigManager
 
 log = get_logger("simplicitee", level=logging.INFO)
 
@@ -134,10 +134,10 @@ def prepare_image(
     Prepare a cloud-init image and launch a VM.
 
     Args:
-        step_name (str): The step name used to identify the configuration folder in STEE_STEPS_FOLDER.
+        step_name (str): The step name used to identify the configuration folder under the steps folder.
     """
     # Check if the step folder exists
-    step_folder_path = os.path.join(STEE_STEPS_FOLDER, step_name)
+    step_folder_path = paths.get_step_folder(step_name)
     if not os.path.exists(step_folder_path):
         log.error(f"Step folder does not exist: {step_folder_path}")
         return
@@ -225,7 +225,7 @@ def prepare_image(
 
     # Update the username in the config file
     log.info(f"Updating the VM username in config file to '{username}'")
-    config_file_path = os.path.join(step_folder_path, STEE_STEP_CONF_FILENAME)
+    config_file_path = paths.get_step_config_file(step_name)
     mgr = ConfigManager(config_file_path)
     mgr.load()
     mgr.update("vm.username", username)

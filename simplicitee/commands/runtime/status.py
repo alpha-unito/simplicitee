@@ -1,25 +1,31 @@
 import logging
+import os
 
-from simplicitee import *
-from simplicitee.utils import get_logger
-from simplicitee.utils.configuration_file import *
-from simplicitee.utils.ssh import *
+from simplicitee.utils import get_logger, paths
+from simplicitee.utils.configuration_file import ConfigManager
+from simplicitee.utils.ssh import (
+    create_ssh_command,
+    decode_output,
+    decode_ssh_returncode,
+    execute_command,
+    find_vm_process_cmd,
+)
 
 log = get_logger("simplicitee", level=logging.INFO)
 
 
 async def status(sn=None, check_remote=False):
     steps_status = {}
-    if not os.path.exists(STEE_STEPS_FOLDER):
+    if not os.path.exists(paths.get_steps_folder()):
         log.info("No steps folder found.")
         return steps_status
-    for step_name in os.listdir(STEE_STEPS_FOLDER):
+    for step_name in os.listdir(paths.get_steps_folder()):
         if sn and step_name != sn:
             continue
-        step_folder_path = os.path.join(STEE_STEPS_FOLDER, step_name)
+        step_folder_path = paths.get_step_folder(step_name)
         if not os.path.isdir(step_folder_path):
             continue
-        conf_file_path = os.path.join(step_folder_path, STEE_STEP_CONF_FILENAME)
+        conf_file_path = paths.get_step_config_file(step_name)
         if not os.path.exists(conf_file_path):
             log.warning(f"No configuration file found for step: {step_name}")
             steps_status[step_name] = "no configuration file"

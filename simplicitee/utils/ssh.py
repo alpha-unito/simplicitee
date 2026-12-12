@@ -3,9 +3,8 @@ import logging
 import os
 import subprocess
 
-from simplicitee import *
+from simplicitee import STEE_ENC_IMAGE_NAME, STEE_IMAGE_NAME, STEE_INTEG_IMAGE_NAME
 from simplicitee.utils import get_logger
-from simplicitee.utils.configuration_file import *
 
 log = get_logger("simplicitee", level=logging.INFO)
 

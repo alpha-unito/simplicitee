@@ -4,10 +4,9 @@ import os
 import shlex
 import subprocess
 
-from simplicitee import *
-from simplicitee.utils import get_logger
-from simplicitee.utils.configuration_file import *
-from simplicitee.utils.ssh import *
+from simplicitee.utils import get_logger, paths
+from simplicitee.utils.configuration_file import ConfigManager
+from simplicitee.utils.ssh import create_ssh_command, execute_local_command
 
 log = get_logger("simplicitee", level=logging.INFO)
 
@@ -27,13 +26,13 @@ async def attach(step_name):
       exit code (int) from the SSH client (0 on success, non-zero on failure).
     """
     # Validate step folder
-    step_folder_path = os.path.join(STEE_STEPS_FOLDER, step_name)
+    step_folder_path = paths.get_step_folder(step_name)
     if not os.path.exists(step_folder_path):
         log.error(f"Step folder does not exist: {step_folder_path}")
         return 1
 
     # Load configuration
-    conf_file_path = os.path.join(step_folder_path, STEE_STEP_CONF_FILENAME)
+    conf_file_path = paths.get_step_config_file(step_name)
     mgr = ConfigManager(conf_file_path)
     cfg = mgr.load()
 
