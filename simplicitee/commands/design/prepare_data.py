@@ -200,7 +200,7 @@ def prepare_data(step_name, data_file):
         # Initialize disks in the config
         data = cfg.to_dict()
         data["disks"] = []
-        cfg = Config.parse_obj(data)
+        cfg = Config.model_validate(data)
         mgr.model = cfg
         mgr.save()
 

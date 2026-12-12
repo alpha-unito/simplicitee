@@ -210,18 +210,19 @@ class ConfigManager:
         }
 
         # Create the appropriate hardware config based on type
-        if hardware_type == "nocc":
-            hw_configs["nocc"] = NoCCConfig()
-        elif hardware_type == "snp":
-            hw_configs["snp"] = SNPConfig(cpu_family="")
-        elif hardware_type == "es":
-            hw_configs["es"] = ESConfig()
-        elif hardware_type == "sev":
-            hw_configs["sev"] = SEVConfig()
-        elif hardware_type == "tdx":
-            hw_configs["tdx"] = TDXConfig(cid=0)
-        elif hardware_type == "sgx":
-            hw_configs["sgx"] = SGXConfig()
+        match hardware_type:
+            case "nocc":
+                hw_configs["nocc"] = NoCCConfig()
+            case "snp":
+                hw_configs["snp"] = SNPConfig(cpu_family="")
+            case "es":
+                hw_configs["es"] = ESConfig()
+            case "sev":
+                hw_configs["sev"] = SEVConfig()
+            case "tdx":
+                hw_configs["tdx"] = TDXConfig(cid=0)
+            case "sgx":
+                hw_configs["sgx"] = SGXConfig()
 
         empty_config = Config(
             remote_config=RemoteConfig(
@@ -248,30 +249,44 @@ class ConfigManager:
         Update a field by dotted path (e.g., 'remote_config.ssh_config_path', 'runtime.vcpu').
         Re-validates the whole config and persists to disk.
         """
+        return self.update_many({dotted_path: value})
+
+    def update_many(self, mapping: dict[str, Any]) -> Config:
+        """Update several fields at once by dotted path (e.g., 'runtime.vcpu').
+
+        All keys are applied to a single in-memory copy of the config, which is
+        validated once and persisted once. This avoids the repeated read/validate/
+        write cycle of calling :meth:`update` in sequence.
+
+        Raises:
+            KeyError: If a section or field in ``mapping`` does not exist.
+            ValueError: If the combined change fails validation.
+        """
         if self.model is None:
             self.load()
 
         # Copy to a mutable dict
         data = self.model.to_dict()
 
-        # Walk the dotted path
-        parts = dotted_path.split(".")
-        target = data
-        for p in parts[:-1]:
-            if p not in target or not isinstance(target[p], dict):
-                raise KeyError(f"Path not found or not a section: {p}")
-            target = target[p]
+        # Apply every dotted path on the same copy
+        for dotted_path, value in mapping.items():
+            parts = dotted_path.split(".")
+            target = data
+            for p in parts[:-1]:
+                if p not in target or not isinstance(target[p], dict):
+                    raise KeyError(f"Path not found or not a section: {p}")
+                target = target[p]
 
-        leaf = parts[-1]
-        if leaf not in target:
-            raise KeyError(f"Field not found: {dotted_path}")
-        target[leaf] = value
+            leaf = parts[-1]
+            if leaf not in target:
+                raise KeyError(f"Field not found: {dotted_path}")
+            target[leaf] = value
 
-        # Re-validate
+        # Re-validate once
         try:
-            self.model = Config.parse_obj(data)
+            self.model = Config.model_validate(data)
         except ValidationError as e:
-            raise ValueError(f"Invalid update for {dotted_path}:\n{e}") from e
+            raise ValueError(f"Invalid update for {mapping!r}:\n{e}") from e
 
         self.save()
         return self.model
@@ -292,7 +307,7 @@ class ConfigManager:
         data[hardware_type] = self._build_hw_section(hardware_type, hardware_opts)
 
         try:
-            self.model = Config.parse_obj(data)
+            self.model = Config.model_validate(data)
         except ValidationError as e:
             raise ValueError(
                 f"Invalid hardware switch to '{hardware_type}':\n{e}"
@@ -320,4 +335,18 @@ class ConfigManager:
         model_cls = model_map[hw]
         # Allow empty for types that currently have no fields
         obj = model_cls(**opts) if opts else model_cls()
-        return obj.dict(exclude_none=True)
+        return obj.model_dump(exclude_none=True)
+
+
+def reset_runtime_config(manager: ConfigManager, hardware_type: str) -> Config:
+    """Clear the runtime state (and TDX CID, when applicable) via ``manager``."""
+    config: dict[str, int | str] = {
+        "runtime.vcpu": 0,
+        "runtime.memory": 0,
+        "runtime.ip_address": "",
+        "runtime.mac_address": "",
+        "runtime.fde": "",
+    }
+    if hardware_type == "tdx":
+        config["tdx.cid"] = 0
+    return manager.update_many(config)
