@@ -62,36 +62,33 @@ def init(
         log.info(f"Creating configuration file: {file_path}")
         mgr = ConfigManager(file_path)
         mgr.populate_empty(hardware_type)
-        mgr.update("remote_config.ssh_config_path", ssh_config_path)
-        mgr.update("remote_config.ssh_hostname", host_name)
-        mgr.update("remote_config.remote_home", home_folder)
-        mgr.update("remote_config.remote_hypervisor", hypervisor)
-        mgr.update("attestation.kbs_url", "https://127.0.0.1:4433")
-        mgr.update(
-            "attestation.kbs_client",
-            os.path.join(
-                paths.get_home(),
-                "attestation",
-                "trustee",
-                "target",
-                "release",
-                "kbs-client",
-            ),
-        )
-        mgr.update(
-            "attestation.kbs_admin_key",
-            os.path.join(
-                paths.get_home(),
-                "attestation",
-                "trustee",
-                "kbs",
-                "config",
-                "private.key",
-            ),
-        )
-        mgr.update(
-            "attestation.kbs_cert_file",
-            os.path.join(paths.get_home(), "attestation", "ca.crt"),
+        mgr.update_many(
+            {
+                "remote_config.ssh_config_path": ssh_config_path,
+                "remote_config.ssh_hostname": host_name,
+                "remote_config.remote_home": home_folder,
+                "remote_config.remote_hypervisor": hypervisor,
+                "attestation.kbs_url": "https://127.0.0.1:4433",
+                "attestation.kbs_client": os.path.join(
+                    paths.get_home(),
+                    "attestation",
+                    "trustee",
+                    "target",
+                    "release",
+                    "kbs-client",
+                ),
+                "attestation.kbs_admin_key": os.path.join(
+                    paths.get_home(),
+                    "attestation",
+                    "trustee",
+                    "kbs",
+                    "config",
+                    "private.key",
+                ),
+                "attestation.kbs_cert_file": os.path.join(
+                    paths.get_home(), "attestation", "ca.crt"
+                ),
+            }
         )
         # Always pass hardware_opts to set_hardware_type
         hardware_opts = hardware_opts or {}

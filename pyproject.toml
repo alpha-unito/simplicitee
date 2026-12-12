@@ -68,3 +68,8 @@ zip-safe = true
 [tool.setuptools.package-data]
 "simplicitee.commands.design" = ["cloud_init_template/*"]
 "streamflow.plugins.unito.simplicitee" = ["schemas/*.json"]
+
+[tool.mypy]
+explicit_package_bases = true
+native_parser = true
+strict = true

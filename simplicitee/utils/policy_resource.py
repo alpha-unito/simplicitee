@@ -266,7 +266,7 @@ class RegoResourcePolicyFile:
             tdx_obj = ev.tdx
             if isinstance(tdx_obj, BaseModel):
                 try:
-                    tdx_dict = tdx_obj.model_dump()  # type: ignore[attr-defined]
+                    tdx_dict = tdx_obj.model_dump()
                 except (ValueError, RuntimeError) as e:
                     log.warning(f"Failed to dump TDX model: {e}")
                     tdx_dict = {}
@@ -291,7 +291,7 @@ class RegoResourcePolicyFile:
                     q = tdx_dict.get("quote")
                     if isinstance(q, BaseModel):
                         try:
-                            q = q.model_dump()  # type: ignore[attr-defined]
+                            q = q.model_dump()
                         except (ValueError, RuntimeError) as e:
                             log.warning(f"Failed to dump quote model: {e}")
                             q = None
@@ -346,7 +346,7 @@ class RegoResourcePolicyFile:
                     q = tdx_dict.get("quote")
                     if isinstance(q, BaseModel):
                         try:
-                            q = q.model_dump()  # type: ignore[attr-defined]
+                            q = q.model_dump()
                         except (ValueError, RuntimeError) as e:
                             log.warning(f"Failed to dump quote model: {e}")
                             q = None

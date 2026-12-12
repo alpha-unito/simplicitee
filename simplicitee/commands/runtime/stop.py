@@ -3,7 +3,10 @@ import os
 
 from simplicitee.commands.runtime.exec import execute_on_vm
 from simplicitee.utils import get_logger, paths
-from simplicitee.utils.configuration_file import ConfigManager
+from simplicitee.utils.configuration_file import (
+    ConfigManager,
+    reset_runtime_config,
+)
 from simplicitee.utils.ssh import (
     create_ssh_command,
     decode_output,
@@ -54,13 +57,7 @@ async def teardown_vm(step_name, force=False):
         )
         if out[1]:
             log.info("Updating configuration file to clean the runtime status")
-            cfg = mgr.update("runtime.vcpu", 0)
-            cfg = mgr.update("runtime.memory", 0)
-            cfg = mgr.update("runtime.ip_address", "")
-            cfg = mgr.update("runtime.mac_address", "")
-            cfg = mgr.update("runtime.fde", "")
-            if hardware_type == "tdx":
-                cfg = mgr.update("tdx.cid", 0)
+            reset_runtime_config(mgr, hardware_type)
             return
 
         pid = out[0].strip()
@@ -119,13 +116,7 @@ async def teardown_vm(step_name, force=False):
 
     # update the configuration file to set the runtime status to stopped
     log.info("Updating configuration file to clean the runtime status")
-    cfg = mgr.update("runtime.vcpu", 0)
-    cfg = mgr.update("runtime.memory", 0)
-    cfg = mgr.update("runtime.ip_address", "")
-    cfg = mgr.update("runtime.mac_address", "")
-    cfg = mgr.update("runtime.fde", "")
-    if hardware_type == "tdx":
-        cfg = mgr.update("tdx.cid", 0)
+    reset_runtime_config(mgr, hardware_type)
     return out, returncode
 
 

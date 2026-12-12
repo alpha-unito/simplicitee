@@ -2,7 +2,10 @@ import logging
 import os
 
 from simplicitee.utils import get_logger, paths
-from simplicitee.utils.configuration_file import ConfigManager
+from simplicitee.utils.configuration_file import (
+    ConfigManager,
+    reset_runtime_config,
+)
 from simplicitee.utils.ssh import (
     create_ssh_command,
     decode_output,
@@ -87,10 +90,4 @@ async def replicate(step_name, nreplicas, local=False, remote=False):
             replica_conf_file_path = paths.get_step_config_file(f"{step_name}_{i+1}")
             replica_mgr = ConfigManager(replica_conf_file_path)
             replica_mgr.load()
-            replica_mgr.update("runtime.vcpu", 0)
-            replica_mgr.update("runtime.memory", 0)
-            replica_mgr.update("runtime.ip_address", "")
-            replica_mgr.update("runtime.mac_address", "")
-            replica_mgr.update("runtime.fde", "")
-            if hardware_type == "tdx":
-                replica_mgr.update("tdx.cid", 0)
+            reset_runtime_config(replica_mgr, hardware_type)

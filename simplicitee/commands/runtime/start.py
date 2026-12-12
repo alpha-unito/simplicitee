@@ -576,13 +576,16 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
 
     # Save runtime configuration
     log.info("Saving runtime in the configuration file")
-    mgr.update("runtime.vcpu", vcpu)
-    mgr.update("runtime.memory", memory)
-    mgr.update("runtime.ip_address", ip_address)
-    mgr.update("runtime.mac_address", mac_address)
-    mgr.update("runtime.fde", fde)
+    runtime_updates = {
+        "runtime.vcpu": vcpu,
+        "runtime.memory": memory,
+        "runtime.ip_address": ip_address,
+        "runtime.mac_address": mac_address,
+        "runtime.fde": fde,
+    }
     if hardware_type == "tdx" and nocc == "":
-        mgr.update("tdx.cid", cid)
+        runtime_updates["tdx.cid"] = cid
+    mgr.update_many(runtime_updates)
 
 
 def calculate_sev_measurment(
