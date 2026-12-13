@@ -1,6 +1,5 @@
 import asyncio
 import logging
-import os
 
 from simplicitee.utils import get_logger, paths
 from simplicitee.utils.configuration_file import ConfigManager
@@ -23,12 +22,6 @@ def create_process(
     # if quiet set logging level on None
     if quiet:
         log.setLevel(logging.CRITICAL)
-
-    # check if the step folder and configuration file exist
-    step_folder_path = paths.get_step_folder(step_name)
-    if not os.path.exists(step_folder_path):
-        log.error(f"Step folder does not exist: {step_folder_path}")
-        raise FileNotFoundError(f"Step folder does not exist: {step_folder_path}")
 
     # load the configuration file
     conf_file_path = paths.get_step_config_file(step_name)
@@ -73,11 +66,6 @@ async def execute_on_vm(
     if quiet:
         previous_level = log.level
         log.setLevel(logging.CRITICAL)
-    # quick early check for step folder (keep behaviour from before)
-    step_folder_path = paths.get_step_folder(step_name)
-    if not os.path.exists(step_folder_path):
-        log.error(f"Step folder does not exist: {step_folder_path}")
-        return
 
     attempt = 0
     delay = ATTEMPT_DELAY_SECONDS

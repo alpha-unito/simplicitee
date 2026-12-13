@@ -136,11 +136,7 @@ def prepare_image(
     Args:
         step_name (str): The step name used to identify the configuration folder under the steps folder.
     """
-    # Check if the step folder exists
     step_folder_path = paths.get_step_folder(step_name)
-    if not os.path.exists(step_folder_path):
-        log.error(f"Step folder does not exist: {step_folder_path}")
-        return
 
     # Fetch paths
     image = os.path.join(step_folder_path, STEE_IMAGE_NAME)

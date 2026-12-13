@@ -70,11 +70,7 @@ async def copy(step_name, local_file, remote_file, tool="scp", fetch=False):
 
     Returns a tuple `(stdout, returncode)` on success, raises on fatal errors.
     """
-    # validate step folder and load its configuration so we can reuse ssh settings
-    step_folder_path = paths.get_step_folder(step_name)
-    if not os.path.exists(step_folder_path):
-        raise FileNotFoundError(f"Step folder does not exist: {step_folder_path}")
-
+    # load the configuration so we can reuse ssh settings
     conf_file_path = paths.get_step_config_file(step_name)
     mgr = ConfigManager(conf_file_path)
     cfg = mgr.load()
