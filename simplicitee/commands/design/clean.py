@@ -57,13 +57,5 @@ async def clean(step_name, local=False, remote=False):
 
     if local:
         local_step_folder = paths.get_step_folder(step_name)
-        if not os.path.exists(local_step_folder):
-            log.error(f"Step folder does not exist: {local_step_folder}")
-            return
         log.info(f"Removing local step folder: {local_step_folder}")
-        try:
-            shutil.rmtree(local_step_folder)
-            log.info("Local step folder removed successfully.")
-        except OSError as e:
-            log.error(f"Error removing local step folder: {e}")
-            return
+        shutil.rmtree(local_step_folder, ignore_errors=True)

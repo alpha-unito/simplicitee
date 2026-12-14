@@ -53,9 +53,6 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
 
     # check that step folder exists
     step_folder_path = paths.get_step_folder(step_name)
-    if not os.path.exists(step_folder_path):
-        log.error(f"Step folder does not exist: {step_folder_path}")
-        return
 
     # load the configuration file
     conf_file_path = paths.get_step_config_file(step_name)

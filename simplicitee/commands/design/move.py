@@ -42,9 +42,6 @@ async def move(
 
     # check if the step folder and configuration file exist
     step_folder_path = paths.get_step_folder(step_name)
-    if not os.path.exists(step_folder_path):
-        log.error(f"Step folder does not exist: {step_folder_path}")
-        return
 
     # load the configuration file
     conf_file_path = paths.get_step_config_file(step_name)

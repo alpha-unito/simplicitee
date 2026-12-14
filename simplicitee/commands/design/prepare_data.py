@@ -128,11 +128,7 @@ def prepare_data(step_name, data_file):
         int: 0 on success, 1 on failure
     """
 
-    # Check if the step folder and configuration file exist
     step_folder_path = paths.get_step_folder(step_name)
-    if not os.path.exists(step_folder_path):
-        log.error(f"Step folder does not exist: {step_folder_path}")
-        return
 
     if not os.path.exists(data_file):
         log.error(f"Data file does not exist: {data_file}")
