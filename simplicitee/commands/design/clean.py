@@ -3,12 +3,10 @@ import os
 import shutil
 
 from simplicitee.utils import get_logger, paths
-from simplicitee.utils.configuration_file import ConfigManager
+from simplicitee.utils.configuration_file import load_step_config
 from simplicitee.utils.ssh import (
     create_ssh_command,
-    decode_output,
-    decode_ssh_returncode,
-    execute_command,
+    run_ssh,
 )
 
 log = get_logger("simplicitee", level=logging.INFO)
@@ -30,8 +28,7 @@ async def clean(step_name, local=False, remote=False):
 
     if remote:
         # load the configuration file
-        conf_file_path = paths.get_step_config_file(step_name)
-        cfg = ConfigManager(conf_file_path).load()
+        cfg = load_step_config(step_name)
         remote_step_folder = os.path.join(cfg.remote_config.remote_home, step_name)
         log.info(f"Removing remote step folder: {remote_step_folder}")
         ssh_command = create_ssh_command(
@@ -41,18 +38,13 @@ async def clean(step_name, local=False, remote=False):
             (None, None),
             test=True,
         )
-        process = await execute_command(ssh_command, stdin=False)
-        stdout, stderr = await process.communicate()
-        returncode = decode_ssh_returncode(ssh_command, process.returncode)
-        out = decode_output(
-            stdout,
-            stderr,
-            returncode,
+        _, returncode = await run_ssh(
+            ssh_command,
             logger=log,
             success_msg="Remote step folder removed successfully.",
             failure_default_msg="Unknown error during remote step folder removal.",
         )
-        if out[1]:
+        if returncode:
             return
 
     if local:

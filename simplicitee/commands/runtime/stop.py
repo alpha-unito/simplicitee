@@ -8,10 +8,8 @@ from simplicitee.utils.configuration_file import (
 )
 from simplicitee.utils.ssh import (
     create_ssh_command,
-    decode_output,
-    decode_ssh_returncode,
-    execute_command,
     find_vm_process_cmd,
+    run_ssh,
 )
 
 log = get_logger("simplicitee", level=logging.INFO)
@@ -38,49 +36,39 @@ async def teardown_vm(step_name, force=False):
         ssh_qemu_command = create_ssh_command(
             ssh_config_path, remote_host, cmd.split(" "), (None, None), test=False
         )
-        process = await execute_command(ssh_qemu_command, stdin=False)
-        stdout, stderr = await process.communicate()
-        returncode = decode_ssh_returncode(ssh_qemu_command, process.returncode)
-        out = decode_output(
-            stdout,
-            stderr,
-            returncode,
+        result, returncode = await run_ssh(
+            ssh_qemu_command,
             logger=log,
             success_msg="VM process found",
             failure_default_msg="Failed to find VM process",
         )
-        if out[1]:
+        if returncode:
             log.info("Updating configuration file to clean the runtime status")
             reset_runtime_config(mgr, hardware_type)
             return
 
-        pid = out[0].strip()
+        pid = result.strip()
         log.info(f"Killing VM process (pid): {pid}")
         kill_cmd = kill_process_cmd(pid)
         ssh_kill_command = create_ssh_command(
             ssh_config_path, remote_host, kill_cmd.split(" "), (None, None), test=False
         )
         log.info(f"Executing command to kill VM process: {ssh_kill_command}")
-        process = await execute_command(ssh_kill_command, stdin=False)
-        stdout, stderr = await process.communicate()
-        returncode = decode_ssh_returncode(ssh_kill_command, process.returncode)
-        out = decode_output(
-            stdout,
-            stderr,
-            returncode,
+        _, returncode = await run_ssh(
+            ssh_kill_command,
             logger=log,
             success_msg="VM process killed",
             failure_default_msg="Failed to kill VM process",
         )
-        if out[1]:
+        if returncode:
             return
     else:
-        out, returncode = await execute_on_vm(
+        result, returncode = await execute_on_vm(
             step_name, ["sudo", "shutdown", "-h", "now"], test=True
         )
         if returncode != 0:
             log.error("Failed to stop the VM.")
-            return out, returncode
+            return result, returncode
         log.info("Verifying that the VM is stopped")
         cmd = find_vm_process_cmd(
             step_name,
@@ -90,28 +78,23 @@ async def teardown_vm(step_name, force=False):
         ssh_qemu_command = create_ssh_command(
             ssh_config_path, remote_host, cmd.split(" "), (None, None), test=False
         )
-        process = await execute_command(ssh_qemu_command, stdin=False)
-        stdout, stderr = await process.communicate()
-        returncode = decode_ssh_returncode(ssh_qemu_command, process.returncode)
-        out = decode_output(
-            stdout,
-            stderr,
-            returncode,
+        result, returncode = await run_ssh(
+            ssh_qemu_command,
             logger=None,
             success_msg="VM process found",
             failure_default_msg="Failed to find VM process",
         )
-        if out[1] == 0:
+        if returncode == 0:
             log.error(
                 "VM is still running after shutdown command. Consider using --force option."
             )
-            return out, 1
+            return result, 1
         log.info("VM stopped successfully")
 
     # update the configuration file to set the runtime status to stopped
     log.info("Updating configuration file to clean the runtime status")
     reset_runtime_config(mgr, hardware_type)
-    return out, returncode
+    return result, returncode
 
 
 def kill_process_cmd(pid):

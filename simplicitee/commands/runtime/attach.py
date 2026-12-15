@@ -5,7 +5,7 @@ import shlex
 import subprocess
 
 from simplicitee.utils import get_logger, paths
-from simplicitee.utils.configuration_file import ConfigManager
+from simplicitee.utils.configuration_file import load_step_config
 from simplicitee.utils.ssh import create_ssh_command, execute_local_command
 
 log = get_logger("simplicitee", level=logging.INFO)
@@ -32,9 +32,7 @@ async def attach(step_name):
         return 1
 
     # Load configuration
-    conf_file_path = paths.get_step_config_file(step_name)
-    mgr = ConfigManager(conf_file_path)
-    cfg = mgr.load()
+    cfg = load_step_config(step_name)
 
     ssh_config_path = cfg.remote_config.ssh_config_path
     remote_host = cfg.remote_config.ssh_hostname

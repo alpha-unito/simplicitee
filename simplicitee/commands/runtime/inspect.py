@@ -1,8 +1,8 @@
 import logging
 
 from simplicitee.commands.runtime.exec import execute_on_vm
-from simplicitee.utils import get_logger, paths
-from simplicitee.utils.configuration_file import ConfigManager
+from simplicitee.utils import get_logger
+from simplicitee.utils.configuration_file import load_step_config
 
 log = get_logger("simplicitee", level=logging.INFO)
 
@@ -11,9 +11,7 @@ async def inspect_vm(step_name, quiet=True):
     if quiet:
         log.setLevel(logging.CRITICAL)
     # load the configuration file
-    conf_file_path = paths.get_step_config_file(step_name)
-    mgr = ConfigManager(conf_file_path)
-    cfg = mgr.load()
+    cfg = load_step_config(step_name)
 
     # hostname
     log.info("Inspecting VM hostname")
