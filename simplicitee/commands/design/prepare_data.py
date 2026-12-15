@@ -6,18 +6,10 @@ import tomllib
 
 from simplicitee.utils import get_logger, paths
 from simplicitee.utils.configuration_file import Config, ConfigManager, DiskEntry
-from simplicitee.utils.ssh import execute_local_command
+from simplicitee.utils.kbs import provision_kbs_resource
+from simplicitee.utils.ssh import execute_local_command, run_root
 
 log = get_logger("simplicitee", level=logging.INFO)
-
-
-def run_root(cmd, logger=None, **kwargs):
-    """
-    Run a command with root privileges (via sudo) if we're not already root.
-    """
-    if os.geteuid() != 0 and cmd and cmd[0] != "sudo":
-        cmd = ["sudo"] + cmd
-    return execute_local_command(cmd, logger=logger, **kwargs)
 
 
 class DataEncryptionCleanup:
@@ -37,10 +29,14 @@ class DataEncryptionCleanup:
 
         # Unmount if mounted
         try:
-            result = run_root(
-                ["mountpoint", "-q", self.mount_point], check=False, capture_output=True
-            )
-            if result.returncode == 0:  # Is mounted
+            if (
+                run_root(
+                    ["mountpoint", "-q", self.mount_point],
+                    check=False,
+                    capture_output=True,
+                ).returncode
+                == 0
+            ):  # Is mounted
                 run_root(
                     ["umount", "-R", self.mount_point],
                     logger=self.logger,
@@ -53,12 +49,14 @@ class DataEncryptionCleanup:
         # Close LUKS if needed
         if self.mapper_name:
             try:
-                result = run_root(
-                    ["cryptsetup", "status", self.mapper_name],
-                    check=False,
-                    capture_output=True,
-                )
-                if result.returncode == 0:
+                if (
+                    run_root(
+                        ["cryptsetup", "status", self.mapper_name],
+                        check=False,
+                        capture_output=True,
+                    ).returncode
+                    == 0
+                ):
                     run_root(
                         ["cryptsetup", "luksClose", self.mapper_name],
                         logger=self.logger,
@@ -85,14 +83,16 @@ class DataEncryptionCleanup:
 
         # Remove mount point
         try:
-            if os.path.exists(self.mount_point):
-                result = run_root(
+            if (
+                os.path.exists(self.mount_point)
+                and run_root(
                     ["mountpoint", "-q", self.mount_point],
                     check=False,
                     capture_output=True,
-                )
-                if result.returncode != 0:  # Not a mountpoint
-                    os.rmdir(self.mount_point)
+                ).returncode
+                != 0
+            ):  # Not a mountpoint
+                os.rmdir(self.mount_point)
         except OSError as e:
             self.logger.warning(
                 f"Cleanup: failed to remove mount point {self.mount_point}: {e}"
@@ -251,8 +251,11 @@ def prepare_data(step_name, data_file):
         total_size = 0
         for file_path in files_to_copy:
             try:
-                result = execute_local_command(["du", "-sb", file_path], logger=log)
-                size = int(result.stdout.decode().split()[0])
+                size = int(
+                    execute_local_command(["du", "-sb", file_path], logger=log)
+                    .stdout.decode()
+                    .split()[0]
+                )
                 total_size += size
                 log.info(f"  {file_path}: {size} bytes")
             except (ValueError, OSError, subprocess.CalledProcessError) as e:
@@ -353,12 +356,15 @@ def prepare_data(step_name, data_file):
 
                 # Get filesystem UUID
                 log.info("Reading filesystem UUID")
-                result = run_root(
-                    ["blkid", "-s", "UUID", "-o", "value", nbd_device],
-                    logger=log,
-                    capture_output=True,
+                fs_uuid = (
+                    run_root(
+                        ["blkid", "-s", "UUID", "-o", "value", nbd_device],
+                        logger=log,
+                        capture_output=True,
+                    )
+                    .stdout.decode()
+                    .strip()
                 )
-                fs_uuid = result.stdout.decode().strip()
                 log.info(f"Filesystem UUID: {fs_uuid}")
 
                 log.info("[4/6] Mounting filesystem")
@@ -370,12 +376,13 @@ def prepare_data(step_name, data_file):
                 # Step 3: Generate LUKS key (256 bits = 32 bytes)
                 log.info("[3/6] Generating LUKS key")
                 with open(disk_key, "wb") as f:
-                    result = execute_local_command(
-                        ["head", "-c", "32", "/dev/urandom"],
-                        logger=log,
-                        capture_output=True,
+                    f.write(
+                        execute_local_command(
+                            ["head", "-c", "32", "/dev/urandom"],
+                            logger=log,
+                            capture_output=True,
+                        ).stdout
                     )
-                    f.write(result.stdout)
                 os.chmod(disk_key, 0o600)
                 log.info(f"LUKS key generated: {disk_key}")
 
@@ -432,8 +439,11 @@ def prepare_data(step_name, data_file):
                 )
 
                 # Get LUKS UUID
-                result = run_root(["cryptsetup", "luksUUID", nbd_device], logger=log)
-                luks_uuid = result.stdout.decode().strip()
+                luks_uuid = (
+                    run_root(["cryptsetup", "luksUUID", nbd_device], logger=log)
+                    .stdout.decode()
+                    .strip()
+                )
                 log.info(f"LUKS UUID: {luks_uuid}")
 
             # Step 5: Copy files
@@ -460,7 +470,7 @@ def prepare_data(step_name, data_file):
 
             # Verify contents
             log.info("[6/6] Verifying disk contents...")
-            result = execute_local_command(["ls", "-lah", mount_point], logger=log)
+            execute_local_command(["ls", "-lah", mount_point], logger=log)
 
             # Unmount before cleanup
             log.info("Unmounting filesystem...")
@@ -477,22 +487,14 @@ def prepare_data(step_name, data_file):
         if disk_type != "plain":
             kbs_resource = f"{step_name}/keys/{disk_name}.key"
             log.info(f"Provisioning key to KBS: {kbs_resource}")
-            kbs_cmd = [
+            provision_kbs_resource(
                 kbs_client,
-                "--cert-file",
                 kbs_cert,
-                "--url",
-                "https://127.0.0.1:4433",
-                "config",
-                "--auth-private-key",
                 auth_private_key,
-                "set-resource",
-                "--path",
                 kbs_resource,
-                "--resource-file",
                 disk_key,
-            ]
-            execute_local_command(kbs_cmd, logger=log)
+                logger=log,
+            )
 
         # Add disk to configuration
         log.info("Adding disk to configuration file...")

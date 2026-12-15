@@ -5,10 +5,8 @@ from simplicitee.utils import get_logger, paths
 from simplicitee.utils.configuration_file import ConfigManager
 from simplicitee.utils.ssh import (
     create_ssh_command,
-    decode_output,
-    decode_ssh_returncode,
-    execute_command,
     find_vm_process_cmd,
+    run_ssh,
 )
 
 log = get_logger("simplicitee", level=logging.INFO)
@@ -51,21 +49,13 @@ async def status(sn=None, check_remote=False):
             ssh_command = create_ssh_command(
                 ssh_config_path, remote_host, cmd.split(" "), (None, None), test=True
             )
-            process = await execute_command(ssh_command, stdin=False)
-            stdout, stderr = await process.communicate()
-            returncode = decode_ssh_returncode(ssh_command, process.returncode)
-            out = decode_output(
-                stdout,
-                stderr,
-                returncode,
+            result, returncode = await run_ssh(
+                ssh_command,
                 logger=None,
                 success_msg="VM process found",
                 failure_default_msg="Failed to find VM process",
             )
-            if out[1] == 0 and out[0].strip():
-                pid_found = True
-            else:
-                pid_found = False
+            pid_found = bool(returncode == 0 and result.strip())
 
             # if locally considered not running
             if runtime.vcpu == 0:

@@ -19,13 +19,13 @@ from simplicitee import (
 from simplicitee.commands.runtime.exec import execute_on_vm
 from simplicitee.utils import get_logger, paths
 from simplicitee.utils.configuration_file import ConfigManager
+from simplicitee.utils.kbs import apply_kbs_resource_policy
 from simplicitee.utils.policy_resource import Cpu0Token, RegoResourcePolicyFile
 from simplicitee.utils.ssh import (
     create_ssh_command,
-    decode_output,
-    decode_ssh_returncode,
-    execute_command,
     execute_local_command,
+    remote_file_exists,
+    run_ssh,
 )
 
 log = get_logger("simplicitee", level=logging.INFO)
@@ -114,49 +114,21 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
 
     # check if image file exists remotely
     log.info("Checking remotely for VM image file")
-    check_ssh_command = create_ssh_command(
+    if not await remote_file_exists(
         cfg.remote_config.ssh_config_path,
         cfg.remote_config.ssh_hostname,
-        ["ls", "-l", remote_step_image],
-        (None, None),
-        test=True,
-    )
-    process = await execute_command(check_ssh_command, stdin=False)
-    stdout, stderr = await process.communicate()
-    returncode = decode_ssh_returncode(check_ssh_command, process.returncode)
-    out = decode_output(
-        stdout,
-        stderr,
-        returncode,
-        logger=None,
-        success_msg="VM image exist remotely",
-        failure_default_msg="VM image does not exist remotely",
-    )
-    if out[1] == 2:
+        remote_step_image,
+    ):
         log.info(f"VM image file not found remotely ({remote_step_image})")
         return
 
     # check for OVMF file
     log.info("Checking remotely for OVMF file")
-    check_ssh_command = create_ssh_command(
+    if not await remote_file_exists(
         cfg.remote_config.ssh_config_path,
         cfg.remote_config.ssh_hostname,
-        ["ls", "-l", remote_step_ovmf],
-        (None, None),
-        test=True,
-    )
-    process = await execute_command(check_ssh_command, stdin=False)
-    stdout, stderr = await process.communicate()
-    returncode = decode_ssh_returncode(check_ssh_command, process.returncode)
-    out = decode_output(
-        stdout,
-        stderr,
-        returncode,
-        logger=None,
-        success_msg="OVMF file exist remotely",
-        failure_default_msg="OVMF file does not exist remotely",
-    )
-    if out[1] == 2:
+        remote_step_ovmf,
+    ):
         log.info(f"OVMF file not found remotely ({remote_step_ovmf})")
         return
 
@@ -171,25 +143,11 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
             )
             log.info(f"Checking remotely for additional disk files: {remote_disk_path}")
             # check that disk file exists remotely
-            check_ssh_command = create_ssh_command(
+            if not await remote_file_exists(
                 cfg.remote_config.ssh_config_path,
                 cfg.remote_config.ssh_hostname,
-                ["ls", "-l", remote_disk_path],
-                (None, None),
-                test=True,
-            )
-            process = await execute_command(check_ssh_command, stdin=False)
-            stdout, stderr = await process.communicate()
-            returncode = decode_ssh_returncode(check_ssh_command, process.returncode)
-            out = decode_output(
-                stdout,
-                stderr,
-                returncode,
-                logger=None,
-                success_msg=f"Disk file {disk.name} exist remotely",
-                failure_default_msg=f"Disk file {disk.name} does not exist remotely",
-            )
-            if out[1] == 2:
+                remote_disk_path,
+            ):
                 log.info(f"Disk file not found remotely ({remote_disk_path})")
                 return
             qemu_disk_command += f" -drive if=none,format=qcow2,file={remote_disk_path},id={disk.name} -device scsi-hd,drive={disk.name},bootindex={boot_index} "
@@ -205,48 +163,20 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
 
     # check for kernel and initrd files
     log.info("Checking remotely for kernel file")
-    check_ssh_command = create_ssh_command(
+    if not await remote_file_exists(
         cfg.remote_config.ssh_config_path,
         cfg.remote_config.ssh_hostname,
-        ["ls", "-l", remote_step_kernel],
-        (None, None),
-        test=True,
-    )
-    process = await execute_command(check_ssh_command, stdin=False)
-    stdout, stderr = await process.communicate()
-    returncode = decode_ssh_returncode(check_ssh_command, process.returncode)
-    out = decode_output(
-        stdout,
-        stderr,
-        returncode,
-        logger=None,
-        success_msg="Kernel file exist remotely",
-        failure_default_msg="Kernel file does not exist remotely",
-    )
-    if out[1] == 2:
+        remote_step_kernel,
+    ):
         log.info(f"Kernel file not found remotely ({remote_step_kernel})")
         return
 
     log.info("Checking remotely for initrd file")
-    check_ssh_command = create_ssh_command(
+    if not await remote_file_exists(
         cfg.remote_config.ssh_config_path,
         cfg.remote_config.ssh_hostname,
-        ["ls", "-l", remote_step_initrd],
-        (None, None),
-        test=True,
-    )
-    process = await execute_command(check_ssh_command, stdin=False)
-    stdout, stderr = await process.communicate()
-    returncode = decode_ssh_returncode(check_ssh_command, process.returncode)
-    out = decode_output(
-        stdout,
-        stderr,
-        returncode,
-        logger=None,
-        success_msg="Initrd file exist remotely",
-        failure_default_msg="Initrd file does not exist remotely",
-    )
-    if out[1] == 2:
+        remote_step_initrd,
+    ):
         log.info(f"Initrd file not found remotely ({remote_step_initrd})")
         return
 
@@ -274,20 +204,14 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
 
         # applying the new resource policy to the KBS (same pattern as other modes)
         log.info("Applying updated resource policy to KBS")
-        kbs_cmd = [
+        apply_kbs_resource_policy(
             kbs_client,
-            "--cert-file",
             kbs_cert,
-            "--url",
             kbs_url,
-            "config",
-            "--auth-private-key",
             auth_private_key,
-            "set-resource-policy",
-            "--policy-file",
             resource_policy_file,
-        ]
-        execute_local_command(kbs_cmd, logger=log)
+            logger=log,
+        )
 
         qemu_command = f"{hypervisor} -enable-kvm -machine q35 -m {memory}M -smp {vcpu} -device virtio-scsi-pci,id=scsi0 -drive if=none,format=qcow2,file={remote_step_image},id=root_disk -device scsi-hd,drive=root_disk,bootindex=1 {qemu_disk_command} -netdev bridge,id=vmnic,br=virbr0 -device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic,romfile=,mac={mac_address} -display none -daemonize -bios {remote_step_ovmf} {qemu_direct_command} {qemu_append_command}"
         log.info(f"Starting VM with command: {qemu_command}")
@@ -299,18 +223,13 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
             (None, None),
             test=False,
         )
-        process = await execute_command(ssh_qemu_command, stdin=False)
-        stdout, stderr = await process.communicate()
-        returncode = decode_ssh_returncode(ssh_qemu_command, process.returncode)
-        out = decode_output(
-            stdout,
-            stderr,
-            returncode,
+        _, returncode = await run_ssh(
+            ssh_qemu_command,
             logger=log,
             success_msg="VM started successfully in no-CC mode",
             failure_default_msg="Failed to start VM in no-CC mode",
         )
-        if out[1]:
+        if returncode:
             return
 
     elif hardware_type == "snp":
@@ -350,20 +269,14 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
 
         # applying the new resource policy to the KBS
         log.info("Applying updated resource policy to KBS")
-        kbs_cmd = [
+        apply_kbs_resource_policy(
             kbs_client,
-            "--cert-file",
             kbs_cert,
-            "--url",
             kbs_url,
-            "config",
-            "--auth-private-key",
             auth_private_key,
-            "set-resource-policy",
-            "--policy-file",
             resource_policy_file,
-        ]
-        execute_local_command(kbs_cmd, logger=log)
+            logger=log,
+        )
 
         ssh_qemu_command = create_ssh_command(
             ssh_config_path,
@@ -372,18 +285,13 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
             (None, None),
             test=False,
         )
-        process = await execute_command(ssh_qemu_command, stdin=False)
-        stdout, stderr = await process.communicate()
-        returncode = decode_ssh_returncode(ssh_qemu_command, process.returncode)
-        out = decode_output(
-            stdout,
-            stderr,
-            returncode,
+        _, returncode = await run_ssh(
+            ssh_qemu_command,
             logger=log,
             success_msg=f"VM {step_name} started successfully",
             failure_default_msg=f"Failed to start VM {step_name}",
         )
-        if out[1]:
+        if returncode:
             return
 
     elif hardware_type == "tdx":
@@ -466,37 +374,26 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
 
         # applying the new resource policy to the KBS
         log.info("Applying updated resource policy to KBS")
-        kbs_cmd = [
+        apply_kbs_resource_policy(
             kbs_client,
-            "--cert-file",
             kbs_cert,
-            "--url",
             kbs_url,
-            "config",
-            "--auth-private-key",
             auth_private_key,
-            "set-resource-policy",
-            "--policy-file",
             resource_policy_file,
-        ]
-        execute_local_command(kbs_cmd, logger=log)
+            logger=log,
+        )
 
         log.info(f"Starting VM with command: {qemu_command}")
         ssh_qemu_command = create_ssh_command(
             ssh_config_path, remote_host, [qemu_command], (None, None), test=False
         )
-        process = await execute_command(ssh_qemu_command, stdin=False)
-        stdout, stderr = await process.communicate()
-        returncode = decode_ssh_returncode(ssh_qemu_command, process.returncode)
-        out = decode_output(
-            stdout,
-            stderr,
-            returncode,
+        _, returncode = await run_ssh(
+            ssh_qemu_command,
             logger=log,
             success_msg="VM started successfully in TDX mode",
             failure_default_msg="Failed to start VM in TDX mode",
         )
-        if out[1]:
+        if returncode:
             return
     else:
         log.error(f"Unsupported hardware type: {hardware_type}")
@@ -608,10 +505,13 @@ def calculate_sev_measurment(
             log.info(
                 f"Calculating SEV-SNP measurement with command: {' '.join(command)}"
             )
-            result = execute_local_command(
-                command, logger=log, check=True, capture_output=True
+            return (
+                execute_local_command(
+                    command, logger=log, check=True, capture_output=True
+                )
+                .stdout.decode()
+                .strip()
             )
-            return result.stdout.decode().strip()
         case "sev":
             return "SEV measurement"
         case "es":
@@ -628,22 +528,17 @@ async def find_free_cid(config):
     ssh_qemu_command = create_ssh_command(
         ssh_config_path, remote_host, [qemu_command], (None, None), test=False
     )
-    process = await execute_command(ssh_qemu_command, stdin=False)
-    stdout, stderr = await process.communicate()
-    returncode = decode_ssh_returncode(ssh_qemu_command, process.returncode)
-    out = decode_output(
-        stdout,
-        stderr,
-        returncode,
+    result, returncode = await run_ssh(
+        ssh_qemu_command,
         logger=None,
         success_msg="Successfully fetched used CIDs",
         failure_default_msg="Failed to fetch used CIDs",
     )
-    if out[1]:
+    if returncode:
         return
-    # in out[0] we have the used CIDs, one per line
+    # in result we have the used CIDs, one per line
     used_cids = set()
-    for line in out[0].splitlines():
+    for line in result.splitlines():
         line = line.strip()
         if line.isdigit():
             used_cids.add(int(line))

@@ -1,62 +1,10 @@
 import logging
-import os
 
-from simplicitee.utils import get_logger, paths
-from simplicitee.utils.configuration_file import ConfigManager
-from simplicitee.utils.ssh import (
-    create_copy_remote_command,
-    decode_output,
-    decode_ssh_returncode,
-    execute_command,
-)
+from simplicitee.utils import get_logger
+from simplicitee.utils.configuration_file import load_step_config
+from simplicitee.utils.ssh import run_remote_copy
 
 log = get_logger("simplicitee", level=logging.INFO)
-
-
-def _build_scp_command(
-    local_file,
-    remote_file,
-    target_user_ip,
-    recursive=False,
-    ssh_config=None,
-    control_path=None,
-):
-    user, ip = target_user_ip
-    scp_cmd = []
-    if ssh_config:
-        scp_cmd.extend(["scp", "-F", ssh_config])
-    else:
-        scp_cmd.append("scp")
-    if control_path:
-        scp_cmd.extend(["-o", f"ControlPath={control_path}"])
-    if recursive:
-        scp_cmd.append("-r")
-    scp_cmd.extend([local_file, f"{user}@{ip}:{remote_file}"])
-    return " ".join(scp_cmd)
-
-
-def _build_rsync_command(
-    local_file,
-    remote_file,
-    target_user_ip,
-    recursive=False,
-    ssh_config=None,
-    control_path=None,
-):
-    user, ip = target_user_ip
-    rsync_cmd = ["rsync", "-avz"]
-    if recursive and os.path.isdir(local_file):
-        rsync_cmd.append("--recursive")
-    ssh_opts = []
-    if ssh_config:
-        ssh_opts.append(f"-F {ssh_config}")
-    if control_path:
-        ssh_opts.append(f"-o ControlPath={control_path}")
-    if ssh_opts:
-        ssh_opts_str = " ".join(ssh_opts)
-        rsync_cmd.extend(["-e", f"ssh {ssh_opts_str}"])
-    rsync_cmd.extend([local_file, f"{user}@{ip}:{remote_file}"])
-    return " ".join(rsync_cmd)
 
 
 async def copy(step_name, local_file, remote_file, tool="scp", fetch=False):
@@ -71,9 +19,7 @@ async def copy(step_name, local_file, remote_file, tool="scp", fetch=False):
     Returns a tuple `(stdout, returncode)` on success, raises on fatal errors.
     """
     # load the configuration so we can reuse ssh settings
-    conf_file_path = paths.get_step_config_file(step_name)
-    mgr = ConfigManager(conf_file_path)
-    cfg = mgr.load()
+    cfg = load_step_config(step_name)
 
     ssh_config_path = getattr(cfg.remote_config, "ssh_config_path", None)
     remote_host = getattr(cfg.remote_config, "ssh_hostname", None)
@@ -84,32 +30,17 @@ async def copy(step_name, local_file, remote_file, tool="scp", fetch=False):
     if tool not in ("scp", "rsync"):
         raise ValueError("Unsupported tool; expected 'scp' or 'rsync'")
 
-    # Build a local copy command that will transfer `local_file` to `remote_file`
-    copy_cmd = create_copy_remote_command(
-        ssh_config_path,
-        remote_host,
+    # Build and run a local copy command that transfers `local_file` to `remote_file`
+    return await run_remote_copy(
         local_file,
         remote_file,
+        ssh_config_path=ssh_config_path,
+        ssh_hostname=remote_host,
         copy_tool=tool,
         vm_user_ip=target_user_ip,
         test=True,
         fetch=fetch,
-    )
-
-    # Execute locally (this runs scp/rsync from the host to the target) using async subprocess
-    process = await execute_command(copy_cmd, stdin=False)
-    stdout, stderr = await process.communicate()
-    if tool == "scp":
-        returncode = decode_ssh_returncode(copy_cmd, process.returncode)
-    else:
-        returncode = process.returncode
-
-    out = decode_output(
-        stdout,
-        stderr,
-        returncode,
         logger=log,
         success_msg="File copied successfully.",
         failure_default_msg="Unknown error during copy.",
     )
-    return out

@@ -181,22 +181,92 @@ def create_copy_remote_command(
         raise ValueError(f"Unsupported copy tool: {copy_tool}. Supported: scp, rsync")
 
 
+async def run_ssh(
+    ssh_command,
+    *,
+    logger=None,
+    success_msg=None,
+    failure_default_msg=None,
+    decode_scp=False,
+    decode_errs=True,
+):
+    """
+    Run an remote command via SSH."""
+    process = await execute_command(ssh_command, stdin=False)
+    stdout, stderr = await process.communicate()
+    if decode_scp and ssh_command[0] == "scp":
+        returncode = decode_ssh_returncode(ssh_command, process.returncode)
+    elif decode_scp:
+        returncode = process.returncode
+    else:
+        returncode = decode_ssh_returncode(ssh_command, process.returncode)
+    return decode_output(
+        stdout,
+        stderr,
+        returncode,
+        logger=logger,
+        success_msg=success_msg,
+        failure_default_msg=failure_default_msg,
+        decode_errs=decode_errs,
+    )
+
+
+async def remote_file_exists(ssh_config_path, ssh_hostname, remote_path):
+    """Check whether a file or directory exists on the remote host."""
+    check_ssh_command = create_ssh_command(
+        ssh_config_path,
+        ssh_hostname,
+        ["test", "-e", remote_path],
+        (None, None),
+        test=True,
+    )
+    _, returncode = await run_ssh(check_ssh_command)
+    return returncode == 0
+
+
+async def run_remote_copy(
+    local_path,
+    remote_path,
+    *,
+    ssh_config_path,
+    ssh_hostname,
+    copy_tool="scp",
+    vm_user_ip=(None, None),
+    test=False,
+    fetch=False,
+    logger=None,
+    success_msg=None,
+    failure_default_msg=None,
+):
+    """Copy a file or directory to/from a remote host."""
+    copy_command = create_copy_remote_command(
+        ssh_config_path,
+        ssh_hostname,
+        local_path,
+        remote_path,
+        copy_tool=copy_tool,
+        vm_user_ip=vm_user_ip,
+        test=test,
+        fetch=fetch,
+    )
+    return await run_ssh(
+        copy_command,
+        logger=logger,
+        success_msg=success_msg,
+        failure_default_msg=failure_default_msg,
+        decode_scp=True,
+    )
+
+
+def run_root(cmd, logger=None, **kwargs):
+    """Run a command with root privileges."""
+    if os.geteuid() != 0 and (not cmd or cmd[0] != "sudo"):
+        cmd = ["sudo"] + cmd
+    return execute_local_command(cmd, logger=logger, **kwargs)
+
+
 def execute_command(ssh_command, stdin=False):
-    """
-    Create and return an asyncio subprocess for the given SSH command.
-
-    Args:
-        ssh_command (list): Command list as produced by `create_ssh_command`.
-        stdin (bool): If True, open a stdin pipe and drop stdout/stderr (DEVNULL). If False,
-            capture stdout and stderr to be read by the caller.
-
-    Returns:
-        asyncio.subprocess.Process: A coroutine result when awaited yields the Process object.
-
-    Note:
-        This function calls `asyncio.create_subprocess_exec` and therefore returns an awaitable
-        — callers should `await` the call to obtain the running Process instance.
-    """
+    """Create and return an asyncio subprocess for the given SSH command."""
     if stdin:
         return asyncio.create_subprocess_exec(
             *ssh_command,
@@ -214,25 +284,12 @@ def execute_command(ssh_command, stdin=False):
 
 
 def decode_ssh_returncode(ssh_command, returncode):
-    """
-    Normalize certain SSH return codes to more intuitive exit codes.
-
-    The SSH client commonly returns 255 when the remote side forcibly closes the
-    connection (for example during a remote shutdown). For the specific case where the
-    intended remote command is `sudo shutdown ...` this function maps the SSH returncode
-    of 255 to 0 to indicate success from the caller's perspective.
-
-    Args:
-        ssh_command (list): The command list that was executed (first elements compared).
-        returncode (int): The raw return code from the SSH subprocess.
-
-    Returns:
-        int: The decoded/normalized return code.
-    """
-    if ssh_command[:2] == ["sudo", "shutdown"] and returncode == 255:
-        return 0
-    else:
-        return returncode
+    """Normalize SSH return codes to more intuitive exit codes."""
+    return (
+        0
+        if ssh_command[:2] == ["sudo", "shutdown"] and returncode == 255
+        else returncode
+    )
 
 
 def decode_output(
@@ -245,24 +302,7 @@ def decode_output(
     decode_errs=True,
 ):
     """
-    Decode stdout/stderr bytes into a human-friendly string and pair with exit code.
-
-    Behavior:
-      - If `returncode` is 0, returns a tuple (decoded_stdout, 0). If stdout is empty
-        an empty string is returned as the first element.
-      - If `returncode` is non-zero, returns a single string containing both STDOUT and
-        STDERR prefixed sections and the original non-zero returncode.
-
-    Args:
-        stdout (bytes or None): Captured stdout from the subprocess.
-        stderr (bytes or None): Captured stderr from the subprocess.
-        returncode (int): Exit code of the subprocess.
-
-    Returns:
-        tuple: (str, int) where the string is either the decoded stdout (on success)
-               or a combined STDOUT/STDERR message (on failure), and int is the
-               corresponding exit code.
-    """
+    Decode stdout/stderr bytes into a human-friendly string and pair with exit code."""
     if returncode == 0:
         decoded = stdout.decode() if stdout else ""
         if logger is not None:
@@ -287,22 +327,7 @@ def decode_output(
 
 
 def execute_local_command(command, logger=None, check=True, capture_output=True):
-    """
-    Execute a local shell command synchronously.
-
-    Args:
-        command (list or str): Command to execute. If list, passed to subprocess.run directly.
-                               If str, executed through shell.
-        logger: Optional logger instance for logging output.
-        check (bool): If True, raise CalledProcessError on non-zero exit.
-        capture_output (bool): If True, capture stdout and stderr.
-
-    Returns:
-        subprocess.CompletedProcess: The completed process with returncode, stdout, stderr.
-
-    Raises:
-        subprocess.CalledProcessError: If check=True and command fails.
-    """
+    """Execute a local shell command synchronously."""
     if isinstance(command, str):
         result = subprocess.run(
             command, shell=True, capture_output=capture_output, check=False, text=False
@@ -341,9 +366,7 @@ def execute_local_command(command, logger=None, check=True, capture_output=True)
 
 
 def find_vm_process_cmd(step_name, remote_home, remote_hypervisor):
-    """
-    Returns command to locate the VM process for a given step.
-    """
+    """Returns command to locate the VM process for a given step."""
     disk = os.path.join(remote_home, step_name, STEE_IMAGE_NAME)
     enc_disk = os.path.join(remote_home, step_name, STEE_ENC_IMAGE_NAME)
     integ_disk = os.path.join(remote_home, step_name, STEE_INTEG_IMAGE_NAME)

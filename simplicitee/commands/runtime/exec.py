@@ -1,8 +1,8 @@
 import asyncio
 import logging
 
-from simplicitee.utils import get_logger, paths
-from simplicitee.utils.configuration_file import ConfigManager
+from simplicitee.utils import get_logger
+from simplicitee.utils.configuration_file import load_step_config
 from simplicitee.utils.ssh import (
     create_ssh_command,
     decode_output,
@@ -24,9 +24,7 @@ def create_process(
         log.setLevel(logging.CRITICAL)
 
     # load the configuration file
-    conf_file_path = paths.get_step_config_file(step_name)
-    mgr = ConfigManager(conf_file_path)
-    cfg = mgr.load()
+    cfg = load_step_config(step_name)
 
     ssh_config_path = cfg.remote_config.ssh_config_path
     remote_host = cfg.remote_config.ssh_hostname

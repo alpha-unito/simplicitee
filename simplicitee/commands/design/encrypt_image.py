@@ -14,16 +14,10 @@ from simplicitee import (
 )
 from simplicitee.utils import get_logger, paths
 from simplicitee.utils.configuration_file import ConfigManager
-from simplicitee.utils.ssh import execute_local_command
+from simplicitee.utils.kbs import provision_kbs_resource
+from simplicitee.utils.ssh import execute_local_command, run_root
 
 log = get_logger("simplicitee", level=logging.INFO)
-
-
-def run_root(cmd, logger=None, **kwargs):
-    # If we’re not root, prepend sudo
-    if os.geteuid() != 0 and (not cmd or cmd[0] != "sudo"):
-        cmd = ["sudo"] + cmd
-    return execute_local_command(cmd, logger=logger, **kwargs)
 
 
 def chmod_root(path: str, mode: int, logger=None):
@@ -126,12 +120,14 @@ class EncryptionCleanup:
         # Remove mount directories
         for mnt_dir in [self.src_mnt, self.dst_mnt]:
             try:
-                if os.path.exists(mnt_dir):
-                    result = run_root(
+                if (
+                    os.path.exists(mnt_dir)
+                    and run_root(
                         ["mountpoint", "-q", mnt_dir], check=False, capture_output=True
-                    )
-                    if result.returncode != 0:  # Not a mountpoint
-                        os.rmdir(mnt_dir)
+                    ).returncode
+                    != 0
+                ):  # Not a mountpoint
+                    os.rmdir(mnt_dir)
             except OSError as e:
                 self.logger.warning(
                     f"Cleanup: failed to remove mount directory {mnt_dir}: {e}"
@@ -140,10 +136,12 @@ class EncryptionCleanup:
     def _safe_umount(self, path):
         """Safely unmount a path if it's mounted."""
         try:
-            result = run_root(
-                ["mountpoint", "-q", path], check=False, capture_output=True
-            )
-            if result.returncode == 0:  # Is mounted
+            if (
+                run_root(
+                    ["mountpoint", "-q", path], check=False, capture_output=True
+                ).returncode
+                == 0
+            ):  # Is mounted
                 run_root(
                     ["umount", "-R", path],
                     logger=self.logger,
@@ -227,10 +225,11 @@ def encrypt_image(step_name, integrity=False):
     log.info(f"Starting encryption of {SRC_IMG}")
 
     # Get virtual size of source image
-    result = execute_local_command(
-        ["qemu-img", "info", "--output=json", SRC_IMG], logger=log
+    img_info = json.loads(
+        execute_local_command(
+            ["qemu-img", "info", "--output=json", SRC_IMG], logger=log
+        ).stdout.decode()
     )
-    img_info = json.loads(result.stdout.decode())
     VBYTES = img_info["virtual-size"]
     log.info(f"Source image virtual size: {VBYTES} bytes")
 
@@ -244,8 +243,7 @@ def encrypt_image(step_name, integrity=False):
         execute_local_command(["sleep", "2"], logger=log)
 
         # Identify partitions
-        result = run_root(["fdisk", "-l", NBD_SRC], logger=log)
-        fdisk_output = result.stdout.decode()
+        fdisk_output = run_root(["fdisk", "-l", NBD_SRC], logger=log).stdout.decode()
 
         # Find root partition (largest non-special partition)
         SRC_ROOT = None
@@ -422,10 +420,13 @@ def encrypt_image(step_name, integrity=False):
         # ========== Step 3: Generate LUKS key ==========
         log.info("[3/8] Generate LUKS key")
         with open(LUKS_KEY, "wb") as f:
-            result = execute_local_command(
-                ["head", "-c", "32", "/dev/urandom"], logger=log, capture_output=True
+            f.write(
+                execute_local_command(
+                    ["head", "-c", "32", "/dev/urandom"],
+                    logger=log,
+                    capture_output=True,
+                ).stdout
             )
-            f.write(result.stdout)
         os.chmod(LUKS_KEY, 0o600)
 
         # ========== Step 4: LUKS format and open ==========
@@ -508,25 +509,34 @@ def encrypt_image(step_name, integrity=False):
         log.info("[6/8] Write crypttab/fstab and add initramfs hook + local-top")
 
         # Get UUIDs
-        result = run_root(["cryptsetup", "luksUUID", DST_CRYPT], logger=log)
-        LUUID = result.stdout.decode().strip()
+        LUUID = (
+            run_root(["cryptsetup", "luksUUID", DST_CRYPT], logger=log)
+            .stdout.decode()
+            .strip()
+        )
         log.info(f"LUKS UUID: {LUUID}")
 
         # Filesystem UUID for / (luksroot)
-        result = run_root(
-            ["blkid", "-s", "UUID", "-o", "value", "/dev/mapper/luksroot"],
-            logger=log,
-            capture_output=True,
+        ROOT_UUID = (
+            run_root(
+                ["blkid", "-s", "UUID", "-o", "value", "/dev/mapper/luksroot"],
+                logger=log,
+                capture_output=True,
+            )
+            .stdout.decode()
+            .strip()
         )
-        ROOT_UUID = result.stdout.decode().strip()
 
         # Filesystem UUID for ESP (/boot/efi)
-        result = run_root(
-            ["blkid", "-s", "UUID", "-o", "value", DST_ESP],
-            logger=log,
-            capture_output=True,
+        ESP_UUID = (
+            run_root(
+                ["blkid", "-s", "UUID", "-o", "value", DST_ESP],
+                logger=log,
+                capture_output=True,
+            )
+            .stdout.decode()
+            .strip()
         )
-        ESP_UUID = result.stdout.decode().strip()
 
         # Write crypttab
         luks_key_path = paths.get_luks_key_path(integrity)
@@ -717,9 +727,7 @@ echo "$KVER" > /kernel.version
 
         # List boot contents
         log.info(f"Listing {DST_MNT}/boot contents:")
-        result = execute_local_command(
-            ["ls", "-l", f"{DST_MNT}/boot"], logger=log, check=False
-        )
+        execute_local_command(["ls", "-l", f"{DST_MNT}/boot"], logger=log, check=False)
 
         # ========== Step 7 & 8: Copy artifacts ==========
         log.info("[7/8] Copying kernel and initramfs artifacts")
@@ -756,22 +764,14 @@ echo "$KVER" > /kernel.version
 
         # When is all ok provision the KBS and update configuration file
         log.info("Provisioning LUKS key to KBS")
-        kbs_cmd = [
+        provision_kbs_resource(
             kbs_client,
-            "--cert-file",
             kbs_cert,
-            "--url",
-            "https://127.0.0.1:4433",
-            "config",
-            "--auth-private-key",
             auth_private_key,
-            "set-resource",
-            "--path",
             KBS_RESOURCE,
-            "--resource-file",
             LUKS_KEY,
-        ]
-        execute_local_command(kbs_cmd, logger=log)
+            logger=log,
+        )
 
         # update the configuration file luksUUID field
         log.info("Updating configuration file with LUKS UUID")

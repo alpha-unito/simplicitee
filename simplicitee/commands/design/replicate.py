@@ -4,14 +4,13 @@ import os
 from simplicitee.utils import get_logger, paths
 from simplicitee.utils.configuration_file import (
     ConfigManager,
+    load_step_config,
     reset_runtime_config,
 )
 from simplicitee.utils.ssh import (
     create_ssh_command,
-    decode_output,
-    decode_ssh_returncode,
-    execute_command,
     execute_local_command,
+    run_ssh,
 )
 
 log = get_logger("simplicitee", level=logging.INFO)
@@ -25,9 +24,7 @@ async def replicate(step_name, nreplicas, local=False, remote=False):
     step_folder_path = paths.get_step_folder(step_name)
 
     # load the configuration file
-    conf_file_path = paths.get_step_config_file(step_name)
-    mgr = ConfigManager(conf_file_path)
-    cfg = mgr.load()
+    cfg = load_step_config(step_name)
 
     # extract required configuration details
     ssh_config_path = cfg.remote_config.ssh_config_path
@@ -52,18 +49,13 @@ async def replicate(step_name, nreplicas, local=False, remote=False):
                 (None, None),
                 test=False,
             )
-            process = await execute_command(ssh_qemu_command, stdin=False)
-            stdout, stderr = await process.communicate()
-            returncode = decode_ssh_returncode(ssh_qemu_command, process.returncode)
-            out = decode_output(
-                stdout,
-                stderr,
-                returncode,
+            _, returncode = await run_ssh(
+                ssh_qemu_command,
                 logger=log,
                 success_msg=f"Step copied {step_name}_{i+1}",
                 failure_default_msg=f"Failed to copy step {step_name} on remote host {remote_host}",
             )
-            if out[1]:
+            if returncode:
                 return
 
             # Replicate locally as well

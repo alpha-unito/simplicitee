@@ -24,10 +24,9 @@ from typing import Any, Literal, get_args
 import tomlkit
 from pydantic import BaseModel, ValidationError, model_validator
 
-# ---------- Schema ----------
+from simplicitee.utils import paths
 
 HardwareType = Literal["nocc", "snp", "es", "sev", "tdx", "sgx"]
-# Tuple of hardware keys derived from the Literal so we have a single source of truth
 HARDWARE_KEYS = tuple(get_args(HardwareType))
 
 
@@ -350,3 +349,8 @@ def reset_runtime_config(manager: ConfigManager, hardware_type: str) -> Config:
     if hardware_type == "tdx":
         config["tdx.cid"] = 0
     return manager.update_many(config)
+
+
+def load_step_config(step_name: str) -> Config:
+    """Load the configuration for a step."""
+    return ConfigManager(paths.get_step_config_file(step_name)).load()
