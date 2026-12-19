@@ -2,6 +2,8 @@ import asyncio
 import logging
 import os
 import subprocess
+from collections.abc import Iterable, Sequence
+from logging import Logger
 
 from simplicitee import STEE_ENC_IMAGE_NAME, STEE_IMAGE_NAME, STEE_INTEG_IMAGE_NAME
 from simplicitee.utils import get_logger
@@ -9,7 +11,7 @@ from simplicitee.utils import get_logger
 log = get_logger("simplicitee", level=logging.INFO)
 
 
-def _host_key_opts(test):
+def _host_key_opts(test: bool) -> list[str]:
     if test:
         return [
             "-o",
@@ -20,18 +22,18 @@ def _host_key_opts(test):
     return ["-o", "StrictHostKeyChecking=accept-new"]
 
 
-def _ssh_connect_opts(ssh_config_path, test):
+def _ssh_connect_opts(ssh_config_path: str, test: bool) -> list[str]:
     return ["-F", ssh_config_path, *_host_key_opts(test)]
 
 
 def create_ssh_command(
-    ssh_config_path,
-    ssh_config_host,
-    command,
-    vm_user_ip=(None, None),
-    test=False,
-    control_path="/tmp/ssh-%C",
-):
+    ssh_config_path: str,
+    ssh_config_host: str,
+    command: Iterable[str],
+    vm_user_ip: tuple[str | None, str | None] = (None, None),
+    test: bool = False,
+    control_path: str = "/tmp/ssh-%C",
+) -> list[str]:
     """
     Build the SSH command list used to spawn a subprocess to execute a remote command.
 
@@ -77,15 +79,15 @@ def create_ssh_command(
 
 
 def create_copy_remote_command(
-    ssh_config_path,
-    ssh_config_host,
-    local_path,
-    remote_path,
-    copy_tool="scp",
-    vm_user_ip=(None, None),
-    test=False,
-    fetch=False,
-):
+    ssh_config_path: str,
+    ssh_config_host: str,
+    local_path: str,
+    remote_path: str,
+    copy_tool: str = "scp",
+    vm_user_ip: tuple[str | None, str | None] = (None, None),
+    test: bool = False,
+    fetch: bool = False,
+) -> list[str]:
     """
     Build a local copy command that transfers `local_path` to `remote_path` on the target
     machine using either `scp` or `rsync` and reuses the SSH config and jump behavior
@@ -171,13 +173,13 @@ def create_copy_remote_command(
 
 
 async def run_ssh(
-    ssh_command,
+    ssh_command: Sequence[str],
     *,
-    logger=None,
-    success_msg=None,
-    failure_default_msg=None,
-    decode_errs=True,
-):
+    logger: Logger | None = None,
+    success_msg: str | None = None,
+    failure_default_msg: str | None = None,
+    decode_errs: bool = True,
+) -> tuple[str, int]:
     """
     Run an remote command via SSH."""
     process = await execute_command(ssh_command, stdin=False)
@@ -194,7 +196,9 @@ async def run_ssh(
     )
 
 
-async def remote_file_exists(ssh_config_path, ssh_hostname, remote_path):
+async def remote_file_exists(
+    ssh_config_path: str, ssh_hostname: str, remote_path: str
+) -> bool:
     """Check whether a file or directory exists on the remote host."""
     check_ssh_command = create_ssh_command(
         ssh_config_path,
@@ -208,19 +212,19 @@ async def remote_file_exists(ssh_config_path, ssh_hostname, remote_path):
 
 
 async def run_remote_copy(
-    local_path,
-    remote_path,
+    local_path: str,
+    remote_path: str,
     *,
-    ssh_config_path,
-    ssh_hostname,
-    copy_tool="scp",
-    vm_user_ip=(None, None),
-    test=False,
-    fetch=False,
-    logger=None,
-    success_msg=None,
-    failure_default_msg=None,
-):
+    ssh_config_path: str,
+    ssh_hostname: str,
+    copy_tool: str = "scp",
+    vm_user_ip: tuple[str | None, str | None] = (None, None),
+    test: bool = False,
+    fetch: bool = False,
+    logger: Logger | None = None,
+    success_msg: str | None = None,
+    failure_default_msg: str | None = None,
+) -> tuple[str, int]:
     """Copy a file or directory to/from a remote host."""
     copy_command = create_copy_remote_command(
         ssh_config_path,
@@ -240,17 +244,19 @@ async def run_remote_copy(
     )
 
 
-def execute_command(ssh_command, stdin=False):
+async def execute_command(
+    ssh_command: Sequence[str], stdin: bool = False
+) -> asyncio.subprocess.Process:
     """Create and return an asyncio subprocess for the given SSH command."""
     if stdin:
-        return asyncio.create_subprocess_exec(
+        return await asyncio.create_subprocess_exec(
             *ssh_command,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.DEVNULL,
             stderr=asyncio.subprocess.DEVNULL,
         )
     else:
-        return asyncio.create_subprocess_exec(
+        return await asyncio.create_subprocess_exec(
             *ssh_command,
             stdin=None,
             stdout=asyncio.subprocess.PIPE,
@@ -258,24 +264,24 @@ def execute_command(ssh_command, stdin=False):
         )
 
 
-def decode_ssh_returncode(ssh_command, returncode):
+def decode_ssh_returncode(ssh_command: Sequence[str], returncode: int | None) -> int:
     """Normalize SSH return codes to more intuitive exit codes."""
     return (
         0
         if ssh_command[:2] == ["sudo", "shutdown"] and returncode == 255
-        else returncode
+        else returncode or 0
     )
 
 
 def decode_output(
-    stdout,
-    stderr,
-    returncode,
-    logger=None,
-    success_msg=None,
-    failure_default_msg=None,
-    decode_errs=True,
-):
+    stdout: bytes | None,
+    stderr: bytes | None,
+    returncode: int,
+    logger: Logger | None = None,
+    success_msg: str | None = None,
+    failure_default_msg: str | None = None,
+    decode_errs: bool = True,
+) -> tuple[str, int]:
     """
     Decode stdout/stderr bytes into a human-friendly string and pair with exit code."""
     if returncode == 0:
@@ -301,7 +307,12 @@ def decode_output(
         return combined, returncode
 
 
-def execute_local_command(command, logger=None, check=True, capture_output=True):
+def execute_local_command(
+    command: str | Sequence[str],
+    logger: Logger | None = None,
+    check: bool = True,
+    capture_output: bool = True,
+) -> subprocess.CompletedProcess[bytes]:
     """Execute a local shell command synchronously."""
     if isinstance(command, str):
         result = subprocess.run(
@@ -340,7 +351,9 @@ def execute_local_command(command, logger=None, check=True, capture_output=True)
     return result
 
 
-def find_vm_process_cmd(step_name, remote_home, remote_hypervisor):
+def find_vm_process_cmd(
+    step_name: str, remote_home: str, remote_hypervisor: str
+) -> str:
     """Returns command to locate the VM process for a given step."""
     disk = os.path.join(remote_home, step_name, STEE_IMAGE_NAME)
     enc_disk = os.path.join(remote_home, step_name, STEE_ENC_IMAGE_NAME)

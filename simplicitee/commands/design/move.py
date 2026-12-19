@@ -25,13 +25,13 @@ log = get_logger("simplicitee", level=logging.INFO)
 
 
 async def move(
-    step_name,
-    copy_tool="scp",
-    plain_image=False,
-    enc_image=False,
-    integ_image=False,
-    disks=False,
-):
+    step_name: str,
+    copy_tool: str = "scp",
+    plain_image: bool = False,
+    enc_image: bool = False,
+    integ_image: bool = False,
+    disks: bool = False,
+) -> None:
     if not plain_image and not enc_image and not integ_image and not disks:
         log.error(
             "At least one of plain_image, enc_image, integ_image, or disks must be moved."

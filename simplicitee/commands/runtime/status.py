@@ -1,8 +1,9 @@
 import logging
 import os
+from dataclasses import dataclass
 
 from simplicitee.utils import get_logger, paths
-from simplicitee.utils.configuration_file import ConfigManager
+from simplicitee.utils.configuration_file import ConfigManager, Runtime
 from simplicitee.utils.ssh import (
     create_ssh_command,
     find_vm_process_cmd,
@@ -12,11 +13,19 @@ from simplicitee.utils.ssh import (
 log = get_logger("simplicitee", level=logging.INFO)
 
 
-async def status(sn=None, check_remote=False):
-    steps_status = {}
+@dataclass
+class StepStatus:
+    """Status and runtime info for a single step."""
+
+    status: str
+    runtime: Runtime | None
+
+
+async def status(sn: str | None = None, check_remote: bool = False) -> None:
+    steps_status: dict[str, str | StepStatus] = {}
     if not os.path.exists(paths.get_steps_folder()):
         log.info("No steps folder found.")
-        return steps_status
+        return
     for step_name in os.listdir(paths.get_steps_folder()):
         if sn and step_name != sn:
             continue
@@ -73,32 +82,29 @@ async def status(sn=None, check_remote=False):
             if runtime.vcpu != 0:
                 status_str = "running"
         # Store runtime and status together. Keep runtime as the loaded model
-        steps_status[step_name] = {
-            "status": status_str,
-            "runtime": runtime,
-        }
+        steps_status[step_name] = StepStatus(status=status_str, runtime=runtime)
     log_status(steps_status)
 
 
-def log_status(steps_status):
+def log_status(steps_status: dict[str, str | StepStatus]) -> None:
     if not steps_status:
         log.info("No step is running at the moment.")
         return
     log.info("Running steps status:")
     for step_name, info in steps_status.items():
-        if isinstance(info, dict):
-            status = info.get("status")
-            runtime = info.get("runtime")
-        else:
-            if isinstance(info, str):
-                log.info(f"  - {step_name}: {info}")
-                continue
-            status = None
-            runtime = info
+        if not isinstance(info, StepStatus):
+            # A plain status message for steps without a configuration file.
+            log.info(f"  - {step_name}: {info}")
+            continue
+
+        status = info.status
+        runtime = info.runtime
 
         # show runtime properties in the log when status == 'running'
         if status == "running":
-            try:
+            if runtime is None:
+                log.info(f"  - {step_name}: running")
+            else:
                 vcpu = runtime.vcpu
                 memory = runtime.memory
                 ip = runtime.ip_address
@@ -106,9 +112,6 @@ def log_status(steps_status):
                 log.info(
                     f"  - {step_name}: running (vcpu={vcpu}, memory={memory}, ip={ip}, mac={mac})"
                 )
-            except AttributeError:
-                # Fallback if runtime doesn't have the expected attributes
-                log.info(f"  - {step_name}: running")
         elif status == "broken run":
             log.info(
                 f"  - {step_name}: {status}. Consider tearing down the VM with 'stee stop --force {step_name}'"

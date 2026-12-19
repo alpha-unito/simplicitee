@@ -20,15 +20,23 @@ from simplicitee.commands.design.replicate import replicate as replicate_command
 from simplicitee.commands.runtime.attach import attach as attach_command
 from simplicitee.commands.runtime.copy import copy as copy_command
 from simplicitee.commands.runtime.exec import execute_on_vm as execute_on_vm_command
-from simplicitee.commands.runtime.inspect import inspect_vm as inspect_vm_command
+from simplicitee.commands.runtime.inspect import (
+    VMInfo,
+)
+from simplicitee.commands.runtime.inspect import (
+    inspect_vm as inspect_vm_command,
+)
 from simplicitee.commands.runtime.start import deploy_vm as deploy_vm_command
 from simplicitee.commands.runtime.status import status as status_command
 from simplicitee.commands.runtime.stop import teardown_vm as teardown_vm_command
+from simplicitee.utils.configuration_file import HardwareType
 
 
-def parse_key_value(ctx, param, values):
+def parse_key_value(
+    ctx: click.Context, param: click.Parameter, values: tuple[str, ...]
+) -> dict[str, str]:
     """Convert multiple --extra key=value into a dict."""
-    extra = {}
+    extra: dict[str, str] = {}
     for item in values:
         if "=" not in item:
             raise click.BadParameter(f"Expected KEY=VALUE, got: {item}")
@@ -38,7 +46,7 @@ def parse_key_value(ctx, param, values):
 
 
 @click.group()
-def stee():
+def stee() -> None:
     pass
 
 
@@ -62,16 +70,16 @@ def stee():
 @click.option("--step_name", default="", help="Optional step name.")
 @click.option("--cpu_family", default=None, help="CPU family (for SNP hardware type).")
 def init(
-    ssh_config_path,
-    host_name,
-    home_folder,
-    hardware_type,
-    hypervisor,
-    step_name,
-    cpu_family,
-):
+    ssh_config_path: str,
+    host_name: str,
+    home_folder: str,
+    hardware_type: HardwareType,
+    hypervisor: str,
+    step_name: str,
+    cpu_family: str | None = None,
+) -> None:
     """Initialize the step configuration file."""
-    hardware_opts = {}
+    hardware_opts: dict[str, str | int] = {}
     if hardware_type == "snp" and cpu_family:
         hardware_opts["cpu_family"] = cpu_family
     init_command(
@@ -113,15 +121,15 @@ def init(
     help="Whether to prompt for confirmation before proceeding.",
 )
 def prepare_image(
-    step_name,
-    ncpu,
-    memory,
-    hostname,
-    username,
-    ssh_key,
-    password=None,
-    proceed_prompt=True,
-):
+    step_name: str,
+    ncpu: int,
+    memory: int,
+    hostname: str,
+    username: str,
+    ssh_key: tuple[str, ...],
+    password: str | None = None,
+    proceed_prompt: bool = True,
+) -> None:
     """Prepare a cloud-init image."""
     prepare_image_command(
         step_name,
@@ -143,7 +151,7 @@ def prepare_image(
     type=click.Path(exists=True),
     help="Path to TOML file containing list of files to encrypt.",
 )
-def prepare_data(step_name, data_file):
+def prepare_data(step_name: str, data_file: str) -> None:
     """Prepare data files disks for inclusion in the VM. Disks can be encrypted."""
     try:
         prepare_data_command(step_name, data_file=data_file)
@@ -161,7 +169,7 @@ def prepare_data(step_name, data_file):
 @click.option(
     "--integrity", default=False, is_flag=True, help="Enable LUKS integrity protection."
 )
-def encrypt_image(step_name, integrity=False):
+def encrypt_image(step_name: str, integrity: bool = False) -> None:
     """Encrypt a VM image."""
     try:
         encrypt_image_command(step_name, integrity=integrity)
@@ -188,7 +196,7 @@ def encrypt_image(step_name, integrity=False):
     is_flag=True,
     help="Whether to clean the remote step folder.",
 )
-def clean(step_name, local=False, remote=False):
+def clean(step_name: str, local: bool = False, remote: bool = False) -> None:
     """Clean up a VM image."""
     asyncio.run(clean_command(step_name, local=local, remote=remote))
 
@@ -222,13 +230,13 @@ def clean(step_name, local=False, remote=False):
     "--disks", default=False, is_flag=True, help="Whether to move the data disks."
 )
 def move(
-    step_name,
-    copy_tool="scp",
-    plain_image=False,
-    enc_image=False,
-    integ_image=False,
-    disks=False,
-):
+    step_name: str,
+    copy_tool: str = "scp",
+    plain_image: bool = False,
+    enc_image: bool = False,
+    integ_image: bool = False,
+    disks: bool = False,
+) -> None:
     """Move the VM image on the remote machine."""
     asyncio.run(
         move_command(
@@ -259,7 +267,9 @@ def move(
     is_flag=True,
     help="Whether to replicate the step on the remote host.",
 )
-def replicate(step_name, nreplicas, local=False, remote=False):
+def replicate(
+    step_name: str, nreplicas: int, local: bool = False, remote: bool = False
+) -> None:
     """Replicate the VM image on the remote machine."""
     asyncio.run(
         replicate_command(step_name, nreplicas=nreplicas, local=local, remote=remote)
@@ -293,7 +303,15 @@ def replicate(step_name, nreplicas, local=False, remote=False):
     callback=parse_key_value,
     help="Additional kwargs in the form KEY=VALUE. Can be used multiple times.",
 )
-def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, extra):
+def deploy_vm(
+    step_name: str,
+    vcpu: int,
+    memory: int,
+    ip_address: str,
+    mac_address: str,
+    fde: str,
+    extra: dict[str, str],
+) -> None:
     """Deploy a VM image."""
     asyncio.run(
         deploy_vm_command(
@@ -310,7 +328,7 @@ def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, extra):
     is_flag=True,
     help="Force power off by killing by PID if graceful shutdown fails.",
 )
-def teardown_vm(step_name, force=False):
+def teardown_vm(step_name: str, force: bool = False) -> None:
     """Execute a command on the VM."""
     asyncio.run(teardown_vm_command(step_name, force=force))
 
@@ -323,20 +341,25 @@ def teardown_vm(step_name, force=False):
 )
 @click.argument("step_name", required=True)
 @click.argument("command", nargs=-1, required=True)
-def execute_on_vm(step_name, command, test=False, quiet=False, stdin=False):
+def execute_on_vm(
+    step_name: str,
+    command: tuple[str, ...],
+    test: bool = False,
+    quiet: bool = False,
+    stdin: bool = False,
+) -> None:
     """Execute a command on the VM."""
-    sys.exit(
-        asyncio.run(
-            execute_on_vm_command(
-                step_name, command, test=test, quiet=quiet, stdin=stdin
-            )
-        )
+    stdout, returncode = asyncio.run(
+        execute_on_vm_command(step_name, command, test=test, quiet=quiet, stdin=stdin)
     )
+    if stdout:
+        print(stdout)
+    sys.exit(returncode)
 
 
 @stee.command(name="attach")
 @click.argument("step_name", required=True)
-def attach_vm(step_name):
+def attach_vm(step_name: str) -> None:
     """Attach the local terminal to the VM via SSH (interactive session)."""
     sys.exit(asyncio.run(attach_command(step_name)))
 
@@ -356,7 +379,13 @@ def attach_vm(step_name):
     is_flag=True,
     help="Whether to fetch the file from remote to local.",
 )
-def copy(step_name, local_file, remote_file, tool="scp", fetch=False):
+def copy(
+    step_name: str,
+    local_file: str,
+    remote_file: str,
+    tool: str = "scp",
+    fetch: bool = False,
+) -> tuple[str, int]:
     """
     Copy a file or folder from local to remote step VM using `scp` or `rsync`.
 
@@ -375,10 +404,9 @@ def copy(step_name, local_file, remote_file, tool="scp", fetch=False):
 @stee.command(name="inspect")
 @click.argument("step_name", required=True)
 @click.option("--quiet", default=True, is_flag=True, help="Run in quiet mode.")
-def inspect_vm(step_name, quiet=True):
+def inspect_vm(step_name: str, quiet: bool = True) -> VMInfo | tuple[str, int]:
     """Inspect the VM and return its configuration."""
-    vm_info = asyncio.run(inspect_vm_command(step_name, quiet=quiet))
-    return vm_info
+    return asyncio.run(inspect_vm_command(step_name, quiet=quiet))
 
 
 @stee.command(name="status")
@@ -389,7 +417,7 @@ def inspect_vm(step_name, quiet=True):
     is_flag=True,
     help="Whether to check the remote host for running VM processes.",
 )
-def status(step_name=None, check_remote=False):
+def status(step_name: str | None = None, check_remote: bool = False) -> None:
     """Check the status of a specific step or of all steps."""
     asyncio.run(status_command(sn=step_name, check_remote=check_remote))
 

@@ -16,7 +16,9 @@ from simplicitee.utils.ssh import (
 log = get_logger("simplicitee", level=logging.INFO)
 
 
-async def replicate(step_name, nreplicas, local=False, remote=False):
+async def replicate(
+    step_name: str, nreplicas: int, local: bool = False, remote: bool = False
+) -> None:
     if not local and not remote:
         log.error("Please specify either --local or --remote for replication.")
         return

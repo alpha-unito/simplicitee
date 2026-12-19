@@ -1,4 +1,5 @@
 import logging
+from typing import TypedDict
 
 from simplicitee.commands.runtime.exec import execute_on_vm
 from simplicitee.utils import get_logger
@@ -7,7 +8,14 @@ from simplicitee.utils.configuration_file import load_step_config
 log = get_logger("simplicitee", level=logging.INFO)
 
 
-async def inspect_vm(step_name, quiet=True):
+class VMInfo(TypedDict):
+    hostname: str
+    nproc: int
+    memory_mb: int
+    disks: dict[str, int]
+
+
+async def inspect_vm(step_name: str, quiet: bool = True) -> VMInfo | tuple[str, int]:
     if quiet:
         log.setLevel(logging.CRITICAL)
     # load the configuration file
@@ -37,19 +45,15 @@ async def inspect_vm(step_name, quiet=True):
 
     # disk sizes in KB for configured disks and root (/)
     log.info("Inspecting VM disk sizes (KB)")
-    disks_map = {}
+    disks_map: dict[str, int] = {}
 
     # collect mount points from config (if present) and ensure root is included
-    mount_points = set()
+    mount_points: set[str] = set()
     mount_points.add("/")
-    if getattr(cfg, "disks", None):
+    if cfg.disks:
         for d in cfg.disks:
             # DiskEntry uses `mount_point` attribute
-            try:
-                mp = d.mount_point
-            except AttributeError:
-                # be defensive in case cfg.disks entries are plain dicts
-                mp = d.get("mount_point") if isinstance(d, dict) else None
+            mp = d.mount_point
             if mp:
                 mount_points.add(mp)
 
@@ -74,7 +78,7 @@ async def inspect_vm(step_name, quiet=True):
         disks_map[mp] = size_kb
 
     # Create a json-like structure to hold the information
-    vm_info = {
+    vm_info: VMInfo = {
         "hostname": hostname.strip(),
         "nproc": int(nproc.strip()),
         "memory_mb": int(meminfo.strip()),

@@ -4,6 +4,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from collections.abc import Sequence
 from shutil import copy2
 
 from simplicitee import STEE_IMAGE_NAME
@@ -13,7 +14,7 @@ from simplicitee.utils.configuration_file import ConfigManager
 log = get_logger("simplicitee", level=logging.INFO)
 
 
-def create_seed_iso(user_data, meta_data, iso_path):
+def create_seed_iso(user_data: str, meta_data: str, iso_path: str) -> None:
     """
     Create a cloud-init ISO containing user-data and meta-data.
 
@@ -44,7 +45,7 @@ def create_seed_iso(user_data, meta_data, iso_path):
         )
 
 
-def tail_cloud_init(log_path):
+def tail_cloud_init(log_path: str) -> None:
     """
     Continuously read the log file and print lines containing 'cloud-init'.
     """
@@ -59,7 +60,9 @@ def tail_cloud_init(log_path):
                 time.sleep(0.5)
 
 
-def run_vm_and_wait(qcow2_image, seed_iso, ncpu, memory):
+def run_vm_and_wait(
+    qcow2_image: str, seed_iso: str, ncpu: int | str, memory: int | str
+) -> str:
     """
     Launch a VM with the given qcow2 image and seed ISO, and wait for it to complete.
 
@@ -121,15 +124,15 @@ def run_vm_and_wait(qcow2_image, seed_iso, ncpu, memory):
 
 
 def prepare_image(
-    step_name,
-    ncpu,
-    memory,
-    hostname,
-    username,
-    ssh_key,
-    password=None,
-    proceed_prompt=True,
-):
+    step_name: str,
+    ncpu: int,
+    memory: int,
+    hostname: str,
+    username: str,
+    ssh_key: str | Sequence[str],
+    password: str | None = None,
+    proceed_prompt: bool = True,
+) -> None:
     """
     Prepare a cloud-init image and launch a VM.
 
@@ -172,7 +175,7 @@ def prepare_image(
         return
 
     # Support multiple ssh_key values (tuple/list) or a single string
-    ssh_key_paths = ssh_key if isinstance(ssh_key, (list, tuple)) else [ssh_key]
+    ssh_key_paths: list[str] = [ssh_key] if isinstance(ssh_key, str) else list(ssh_key)
     ssh_keys = []
     for key_path in ssh_key_paths:
         expanded = os.path.expanduser(key_path)

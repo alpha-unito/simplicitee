@@ -19,7 +19,7 @@ See the classes and method docstrings below for examples and usage details.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Literal, get_args
+from typing import Any, Literal, Self, get_args
 
 import tomlkit
 from pydantic import BaseModel, ValidationError, model_validator
@@ -95,7 +95,7 @@ class Config(BaseModel):
     tdx: TDXConfig | None = None
 
     @model_validator(mode="after")
-    def validate_hardware_singleton(self):
+    def validate_hardware_singleton(self) -> Self:
         hw = self.remote_config.hardware_type
         sections = {k: getattr(self, k) for k in HARDWARE_KEYS}
         present = [k for k, v in sections.items() if v is not None]
@@ -105,7 +105,7 @@ class Config(BaseModel):
             )
         return self
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, Any]:
         return self.model_dump(exclude_none=True)
 
 
@@ -152,7 +152,7 @@ class ConfigManager:
         attestation: Attestation,
         runtime: Runtime,
         vm: VM,
-        hardware_opts: dict[str, Any] | None = None,
+        hardware_opts: dict[str, str | int] | None = None,
         overwrite: bool = False,
     ) -> Config:
         if self.path.exists() and not overwrite:
@@ -160,19 +160,17 @@ class ConfigManager:
                 f"{self.path} already exists. Use overwrite=True to replace it."
             )
 
-        # Build the per-hw section dict with only one key populated
-        hw_sections: dict[str, Any] = {k: None for k in HARDWARE_KEYS}
-        hardware_opts = hardware_opts or {}
-        hw_sections[remote_config.hardware_type] = self._build_hw_section(
-            remote_config.hardware_type, hardware_opts
-        )
+        hw = remote_config.hardware_type
+        hw_section = self._build_hw_section(hw, hardware_opts or {})
 
         cfg = Config(
             remote_config=remote_config,
             attestation=attestation,
             runtime=runtime,
             vm=vm,
-            **hw_sections,
+            nocc=NoCCConfig.model_validate(hw_section) if hw == "nocc" else None,
+            snp=SNPConfig.model_validate(hw_section) if hw == "snp" else None,
+            tdx=TDXConfig.model_validate(hw_section) if hw == "tdx" else None,
         )
         self.model = cfg
         self.save()
@@ -183,21 +181,17 @@ class ConfigManager:
         Populate the Config model with empty/default values for all properties.
         Creates the appropriate hardware config based on hardware_type.
         """
-        # Initialize all hardware configs as None
-        hw_configs = {
-            "nocc": None,
-            "snp": None,
-            "tdx": None,
-        }
-
         # Create the appropriate hardware config based on type
+        nocc: NoCCConfig | None = None
+        snp: SNPConfig | None = None
+        tdx: TDXConfig | None = None
         match hardware_type:
             case "nocc":
-                hw_configs["nocc"] = NoCCConfig()
+                nocc = NoCCConfig()
             case "snp":
-                hw_configs["snp"] = SNPConfig(cpu_family="")
+                snp = SNPConfig(cpu_family="")
             case "tdx":
-                hw_configs["tdx"] = TDXConfig(cid=0)
+                tdx = TDXConfig(cid=0)
 
         empty_config = Config(
             remote_config=RemoteConfig(
@@ -213,20 +207,22 @@ class ConfigManager:
             runtime=Runtime(vcpu=0, memory=0, ip_address="", mac_address="", fde=""),
             vm=VM(username="", luksUUID="", luksUUID_integrity=""),
             disks=[],
-            **hw_configs,
+            nocc=nocc,
+            snp=snp,
+            tdx=tdx,
         )
         self.model = empty_config
         return empty_config
 
     # ---- Updates ----
-    def update(self, dotted_path: str, value: Any) -> Config:
+    def update(self, dotted_path: str, value: str | int) -> Config:
         """
         Update a field by dotted path (e.g., 'remote_config.ssh_config_path', 'runtime.vcpu').
         Re-validates the whole config and persists to disk.
         """
         return self.update_many({dotted_path: value})
 
-    def update_many(self, mapping: dict[str, Any]) -> Config:
+    def update_many(self, mapping: dict[str, str | int]) -> Config:
         """Update several fields at once by dotted path (e.g., 'runtime.vcpu').
 
         All keys are applied to a single in-memory copy of the config, which is
@@ -237,20 +233,20 @@ class ConfigManager:
             KeyError: If a section or field in ``mapping`` does not exist.
             ValueError: If the combined change fails validation.
         """
-        if self.model is None:
-            self.load()
+        cfg = self._ensure_loaded()
 
         # Copy to a mutable dict
-        data = self.model.to_dict()
+        data = cfg.to_dict()
 
         # Apply every dotted path on the same copy
         for dotted_path, value in mapping.items():
             parts = dotted_path.split(".")
-            target = data
+            target: dict[str, Any] = data
             for p in parts[:-1]:
-                if p not in target or not isinstance(target[p], dict):
+                child = target.get(p)
+                if not isinstance(child, dict):
                     raise KeyError(f"Path not found or not a section: {p}")
-                target = target[p]
+                target = child
 
             leaf = parts[-1]
             if leaf not in target:
@@ -259,22 +255,27 @@ class ConfigManager:
 
         # Re-validate once
         try:
-            self.model = Config.model_validate(data)
+            cfg = Config.model_validate(data)
         except ValidationError as e:
             raise ValueError(f"Invalid update for {mapping!r}:\n{e}") from e
 
+        self.model = cfg
         self.save()
-        return self.model
+        return cfg
 
-    def set_hardware_type(self, hardware_type: HardwareType, **hardware_opts) -> Config:
+    def set_hardware_type(
+        self, hardware_type: HardwareType, **hardware_opts: str | int
+    ) -> Config:
         """
         Switch the hardware_type, clearing other sections and setting the chosen one.
         """
-        if self.model is None:
-            self.load()
+        cfg = self._ensure_loaded()
 
-        data = self.model.to_dict()
-        data["remote_config"]["hardware_type"] = hardware_type
+        data = cfg.to_dict()
+        remote_config = data.get("remote_config")
+        if not isinstance(remote_config, dict):
+            raise KeyError("Config is missing the 'remote_config' section.")
+        remote_config["hardware_type"] = hardware_type
 
         # Reset all sections, set only the chosen one
         for key in HARDWARE_KEYS:
@@ -282,32 +283,55 @@ class ConfigManager:
         data[hardware_type] = self._build_hw_section(hardware_type, hardware_opts)
 
         try:
-            self.model = Config.model_validate(data)
+            cfg = Config.model_validate(data)
         except ValidationError as e:
             raise ValueError(
                 f"Invalid hardware switch to '{hardware_type}':\n{e}"
             ) from e
 
+        self.model = cfg
         self.save()
-        return self.model
+        return cfg
+
+    def _ensure_loaded(self) -> Config:
+        """Return the loaded model, loading from disk if necessary."""
+        if self.model is None:
+            self.load()
+        # self.load() always assigns self.model, but mypy cannot see that;
+        # fall back to a fresh load if the attribute is still unset.
+        model = self.model
+        if model is None:
+            self.load()
+            model = self.model
+            # load() raises if the file is missing; be defensive.
+            assert model is not None
+        return model
 
     # ---- Helpers ----
     @staticmethod
-    def _build_hw_section(hw: HardwareType, opts: dict[str, Any]) -> dict[str, Any]:
+    def _build_hw_section(
+        hw: HardwareType, opts: dict[str, str | int]
+    ) -> dict[str, Any]:
         """
         Convert kwargs to the right model (so you get validation errors if wrong).
         """
-        # Build the mapping from the single HARDWARE_KEYS source to the corresponding classes
-        model_classes = (
-            NoCCConfig,
-            SNPConfig,
-            TDXConfig,
-        )
-        model_map = dict(zip(HARDWARE_KEYS, model_classes))
-        model_cls = model_map[hw]
-        # Allow empty for types that currently have no fields
-        obj = model_cls(**opts) if opts else model_cls()
-        return obj.model_dump(exclude_none=True)
+        match hw:
+            case "nocc":
+                return NoCCConfig().model_dump(exclude_none=True)
+            case "snp":
+                cpu_family = opts.get("cpu_family", "")
+                return SNPConfig(cpu_family=str(cpu_family)).model_dump(
+                    exclude_none=True
+                )
+            case "tdx":
+                cid = opts.get("cid")
+                cid_value: int | None = None
+                if cid is not None:
+                    try:
+                        cid_value = int(cid)
+                    except (TypeError, ValueError):
+                        cid_value = None
+                return TDXConfig(cid=cid_value).model_dump(exclude_none=True)
 
 
 def reset_runtime_config(manager: ConfigManager, hardware_type: str) -> Config:
