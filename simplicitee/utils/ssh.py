@@ -240,13 +240,6 @@ async def run_remote_copy(
     )
 
 
-def run_root(cmd, logger=None, **kwargs):
-    """Run a command with root privileges."""
-    if os.geteuid() != 0 and (not cmd or cmd[0] != "sudo"):
-        cmd = ["sudo"] + cmd
-    return execute_local_command(cmd, logger=logger, **kwargs)
-
-
 def execute_command(ssh_command, stdin=False):
     """Create and return an asyncio subprocess for the given SSH command."""
     if stdin:

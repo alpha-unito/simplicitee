@@ -1,4 +1,5 @@
 import asyncio
+import subprocess
 import sys
 
 import click
@@ -69,9 +70,7 @@ def init(
     step_name,
     cpu_family,
 ):
-    """
-    Initialize the step configuration file.
-    """
+    """Initialize the step configuration file."""
     hardware_opts = {}
     if hardware_type == "snp" and cpu_family:
         hardware_opts["cpu_family"] = cpu_family
@@ -123,9 +122,7 @@ def prepare_image(
     password=None,
     proceed_prompt=True,
 ):
-    """
-    Prepare a cloud-init image.
-    """
+    """Prepare a cloud-init image."""
     prepare_image_command(
         step_name,
         ncpu=ncpu,
@@ -147,10 +144,16 @@ def prepare_image(
     help="Path to TOML file containing list of files to encrypt.",
 )
 def prepare_data(step_name, data_file):
-    """
-    Prepare data files disks for inclusion in the VM. Disks can be encrypted.
-    """
-    prepare_data_command(step_name, data_file=data_file)
+    """Prepare data files disks for inclusion in the VM. Disks can be encrypted."""
+    try:
+        prepare_data_command(step_name, data_file=data_file)
+    except (subprocess.CalledProcessError, PermissionError, OSError) as e:
+        raise click.ClickException(
+            f"{e}\n"
+            "This command requires root privileges. "
+            f"Re-run it with: `sudo stee prepare-data --step_name {step_name} "
+            f"--data_file {data_file}`"
+        )
 
 
 @stee.command()
@@ -159,10 +162,16 @@ def prepare_data(step_name, data_file):
     "--integrity", default=False, is_flag=True, help="Enable LUKS integrity protection."
 )
 def encrypt_image(step_name, integrity=False):
-    """
-    Encrypt a VM image.
-    """
-    encrypt_image_command(step_name, integrity=integrity)
+    """Encrypt a VM image."""
+    try:
+        encrypt_image_command(step_name, integrity=integrity)
+    except (subprocess.CalledProcessError, PermissionError, OSError) as e:
+        flags = " --integrity" if integrity else ""
+        raise click.ClickException(
+            f"{e}\n"
+            "This command requires root privileges. "
+            f"Re-run it with: `sudo stee encrypt-image --step_name {step_name}{flags}`"
+        )
 
 
 @stee.command()
@@ -180,9 +189,7 @@ def encrypt_image(step_name, integrity=False):
     help="Whether to clean the remote step folder.",
 )
 def clean(step_name, local=False, remote=False):
-    """
-    Clean up a VM image.
-    """
+    """Clean up a VM image."""
     asyncio.run(clean_command(step_name, local=local, remote=remote))
 
 
@@ -222,9 +229,7 @@ def move(
     integ_image=False,
     disks=False,
 ):
-    """
-    Move the VM image on the remote machine.
-    """
+    """Move the VM image on the remote machine."""
     asyncio.run(
         move_command(
             step_name,
@@ -255,9 +260,7 @@ def move(
     help="Whether to replicate the step on the remote host.",
 )
 def replicate(step_name, nreplicas, local=False, remote=False):
-    """
-    Replicate the VM image on the remote machine.
-    """
+    """Replicate the VM image on the remote machine."""
     asyncio.run(
         replicate_command(step_name, nreplicas=nreplicas, local=local, remote=remote)
     )
@@ -291,9 +294,7 @@ def replicate(step_name, nreplicas, local=False, remote=False):
     help="Additional kwargs in the form KEY=VALUE. Can be used multiple times.",
 )
 def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, extra):
-    """
-    Deploy a VM image.
-    """
+    """Deploy a VM image."""
     asyncio.run(
         deploy_vm_command(
             step_name, vcpu, memory, ip_address, mac_address, fde=fde, extra=extra
@@ -310,9 +311,7 @@ def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, extra):
     help="Force power off by killing by PID if graceful shutdown fails.",
 )
 def teardown_vm(step_name, force=False):
-    """
-    Execute a command on the VM.
-    """
+    """Execute a command on the VM."""
     asyncio.run(teardown_vm_command(step_name, force=force))
 
 
@@ -325,12 +324,7 @@ def teardown_vm(step_name, force=False):
 @click.argument("step_name", required=True)
 @click.argument("command", nargs=-1, required=True)
 def execute_on_vm(step_name, command, test=False, quiet=False, stdin=False):
-    """
-    Execute a command on the VM.
-
-    Example:
-        stee exec STEP_NAME -- ls -l /etc
-    """
+    """Execute a command on the VM."""
     sys.exit(
         asyncio.run(
             execute_on_vm_command(
@@ -343,9 +337,7 @@ def execute_on_vm(step_name, command, test=False, quiet=False, stdin=False):
 @stee.command(name="attach")
 @click.argument("step_name", required=True)
 def attach_vm(step_name):
-    """
-    Attach the local terminal to the VM for `step_name` via SSH (interactive session).
-    """
+    """Attach the local terminal to the VM via SSH (interactive session)."""
     sys.exit(asyncio.run(attach_command(step_name)))
 
 
@@ -384,9 +376,7 @@ def copy(step_name, local_file, remote_file, tool="scp", fetch=False):
 @click.argument("step_name", required=True)
 @click.option("--quiet", default=True, is_flag=True, help="Run in quiet mode.")
 def inspect_vm(step_name, quiet=True):
-    """
-    Inspect the VM and return its configuration.
-    """
+    """Inspect the VM and return its configuration."""
     vm_info = asyncio.run(inspect_vm_command(step_name, quiet=quiet))
     return vm_info
 
@@ -400,9 +390,7 @@ def inspect_vm(step_name, quiet=True):
     help="Whether to check the remote host for running VM processes.",
 )
 def status(step_name=None, check_remote=False):
-    """
-    Check the status of a specific step or of all steps.
-    """
+    """Check the status of a specific step or of all steps."""
     asyncio.run(status_command(sn=step_name, check_remote=check_remote))
 
 
