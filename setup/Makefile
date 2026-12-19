@@ -37,15 +37,15 @@ image_fetch: init
 image_grow: init
 	SIZE_GB="$(IMAGE_GB_SIZE)" ./image/image.sh grow
 
-# TARGET_TEE can be empty | nocc | sev | es | snp | tdx
+# TARGET_TEE can be empty | nocc | snp | tdx
 image_clean: init
 	TARGET_TEE="$(TARGET_TEE)" ./image/image.sh clean
 
-# TARGET_TEE can be nocc | sev | es | snp | tdx
+# TARGET_TEE can be nocc | snp | tdx
 image_bake: init
 	TARGET_TEE="$(TARGET_TEE)" ./image/image.sh bake && \
 	TARGET_TEE="$(TARGET_TEE)" ./image/image.sh shrink
 
-# TARGET_TEE can be nocc | sev | es | snp | tdx
+# TARGET_TEE can be nocc | snp | tdx
 image_build_boot: init
 	TARGET_TEE="$(TARGET_TEE)" ./image/image.sh build_boot

@@ -16,8 +16,6 @@ init(){
       "$STEE_IMAGES_DIR"      \
       "$STEE_NOCC_DIR"        \
       "$STEE_SNP_DIR"         \
-      "$STEE_SEV_DIR"         \
-      "$STEE_ES_DIR"          \
       "$STEE_TDX_DIR"         \
       "$STEE_STEPS_DIR"
     log_info "SimpliciTEE setup completed"

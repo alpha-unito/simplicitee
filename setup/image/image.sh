@@ -192,12 +192,6 @@ shrink() {
     snp)
       OUT="${STEE_SNP_DIR}/${STEE_IMAGE_NAME}"
       ;;
-    sev)
-      OUT="${STEE_SEV_DIR}/${STEE_IMAGE_NAME}"
-      ;;
-    es)
-      OUT="${STEE_ES_DIR}/${STEE_IMAGE_NAME}"
-      ;;
     tdx)
       OUT="${STEE_TDX_DIR}/${STEE_IMAGE_NAME}"
       ;;
