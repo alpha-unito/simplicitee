@@ -9,6 +9,21 @@ from simplicitee.utils import get_logger
 log = get_logger("simplicitee", level=logging.INFO)
 
 
+def _host_key_opts(test):
+    if test:
+        return [
+            "-o",
+            "StrictHostKeyChecking=no",
+            "-o",
+            "UserKnownHostsFile=/dev/null",
+        ]
+    return ["-o", "StrictHostKeyChecking=accept-new"]
+
+
+def _ssh_connect_opts(ssh_config_path, test):
+    return ["-F", ssh_config_path, *_host_key_opts(test)]
+
+
 def create_ssh_command(
     ssh_config_path,
     ssh_config_host,
@@ -41,8 +56,6 @@ def create_ssh_command(
     """
     ssh_base = [
         "ssh",
-        "-F",
-        ssh_config_path,
         # # try to reuse an existing connection
         "-o",
         "ControlMaster=auto",
@@ -50,13 +63,8 @@ def create_ssh_command(
         f"ControlPath={control_path}",
         "-o",
         "ControlPersist=60",
+        *_ssh_connect_opts(ssh_config_path, test),
     ]
-    if test:
-        ssh_base.extend(
-            ["-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null"]
-        )
-    else:
-        ssh_base.extend(["-o", "StrictHostKeyChecking=accept-new"])
 
     # if vm_user_ip is empty, do not add jump host
     if vm_user_ip[0] is None or vm_user_ip[1] is None:
@@ -64,7 +72,6 @@ def create_ssh_command(
     else:
         ssh_base.extend(["-J", ssh_config_host])
         ssh_base.append(f"{vm_user_ip[0]}@{vm_user_ip[1]}")
-    # ssh_command = ssh_base + [shlex.quote(arg) for arg in command]
     ssh_command = ssh_base + list(command)
     return ssh_command
 
@@ -109,17 +116,6 @@ def create_copy_remote_command(
     """
     tool = (copy_tool or "scp").lower()
 
-    # Helper to build common ssh options
-    def _ssh_opts_list():
-        opts = ["-F", ssh_config_path]
-        if test:
-            opts.extend(
-                ["-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null"]
-            )
-        else:
-            opts.extend(["-o", "StrictHostKeyChecking=accept-new"])
-        return opts
-
     # Build target string (user@ip:remote_path) or host:remote_path
     if vm_user_ip[0] is None or vm_user_ip[1] is None:
         target_host = f"{ssh_config_host}"
@@ -134,10 +130,10 @@ def create_copy_remote_command(
         # rsync -azP -e "ssh ..." local target
         cmd = ["rsync", "-azP"]
         # Build ssh command string for -e
-        ssh_parts = ["ssh"] + _ssh_opts_list()
-        # If using a jump to reach a VM, add -J <jump>
+        ssh_parts = ["ssh"] + _ssh_connect_opts(ssh_config_path, test)
+        # If using a jump to reach a VM, add the ProxyJump
         if vm_user_ip[0] is not None and vm_user_ip[1] is not None:
-            ssh_parts.extend(["-J", ssh_config_host])
+            ssh_parts.extend(["-o", f"ProxyJump={ssh_config_host}"])
         # Join ssh parts into a single string for rsync -e
         cmd.extend(["-e", " ".join(ssh_parts)])
         if fetch:
@@ -149,14 +145,7 @@ def create_copy_remote_command(
 
     elif tool == "scp":
         # scp -F <config> [options] [-r] local target
-        cmd = ["scp"]
-        cmd.extend(["-F", ssh_config_path])
-        if test:
-            cmd.extend(
-                ["-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null"]
-            )
-        else:
-            cmd.extend(["-o", "StrictHostKeyChecking=accept-new"])
+        cmd = ["scp", *_ssh_connect_opts(ssh_config_path, test)]
         # Add ProxyJump if targeting a VM via the ssh_config_host
         if vm_user_ip[0] is not None and vm_user_ip[1] is not None:
             cmd.extend(["-o", f"ProxyJump={ssh_config_host}"])
@@ -187,19 +176,13 @@ async def run_ssh(
     logger=None,
     success_msg=None,
     failure_default_msg=None,
-    decode_scp=False,
     decode_errs=True,
 ):
     """
     Run an remote command via SSH."""
     process = await execute_command(ssh_command, stdin=False)
     stdout, stderr = await process.communicate()
-    if decode_scp and ssh_command[0] == "scp":
-        returncode = decode_ssh_returncode(ssh_command, process.returncode)
-    elif decode_scp:
-        returncode = process.returncode
-    else:
-        returncode = decode_ssh_returncode(ssh_command, process.returncode)
+    returncode = decode_ssh_returncode(ssh_command, process.returncode)
     return decode_output(
         stdout,
         stderr,
@@ -254,7 +237,6 @@ async def run_remote_copy(
         logger=logger,
         success_msg=success_msg,
         failure_default_msg=failure_default_msg,
-        decode_scp=True,
     )
 
 

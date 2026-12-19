@@ -15,18 +15,14 @@ from simplicitee import (
 from simplicitee.utils import get_logger, paths
 from simplicitee.utils.configuration_file import ConfigManager
 from simplicitee.utils.images import (
+    ImageCleanup,
     attach_nbd,
+    create_qcow2,
     generate_luks_key,
     get_filesystem_uuid,
     get_luks_uuid,
-    luks_format,
-    luks_open,
-    mkfs_ext4,
-    safe_luks_close,
+    prepare_luks_filesystem,
     safe_mount,
-    safe_nbd_detach,
-    safe_rmdir,
-    safe_umount,
 )
 from simplicitee.utils.kbs import provision_kbs_resource
 from simplicitee.utils.ssh import execute_local_command, run_root
@@ -79,48 +75,6 @@ def write_root_file(
         # If mv failed, make sure temp file is gone
         if os.path.exists(tmp_path):
             os.remove(tmp_path)
-
-
-class EncryptionCleanup:
-    """Context manager for cleanup operations during disk encryption."""
-
-    def __init__(self, nbd_src, nbd_dst, src_mnt, dst_mnt, logger):
-        self.nbd_src = nbd_src
-        self.nbd_dst = nbd_dst
-        self.src_mnt = src_mnt
-        self.dst_mnt = dst_mnt
-        self.logger = logger
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, exc_type, exc_val, exc_tb):
-        self.logger.info("Cleanup: unmounting filesystems and detaching NBD devices...")
-
-        # Unmount source and destination in a single umount call (explicit paths, no -R)
-        safe_umount(
-            f"{self.src_mnt}/boot/efi",
-            f"{self.src_mnt}/boot",
-            self.src_mnt,
-            f"{self.dst_mnt}/boot/efi",
-            f"{self.dst_mnt}/dev",
-            f"{self.dst_mnt}/proc",
-            f"{self.dst_mnt}/sys",
-            f"{self.dst_mnt}/run/systemd/resolve",
-            self.dst_mnt,
-            logger=self.logger,
-        )
-
-        # Close LUKS
-        safe_luks_close("luksroot", logger=self.logger)
-
-        # Detach NBD
-        safe_nbd_detach(self.nbd_src, logger=self.logger)
-        safe_nbd_detach(self.nbd_dst, logger=self.logger)
-
-        # Remove mount directories
-        safe_rmdir(self.src_mnt, logger=self.logger)
-        safe_rmdir(self.dst_mnt, logger=self.logger)
 
 
 def encrypt_image(step_name, integrity=False):
@@ -191,7 +145,23 @@ def encrypt_image(step_name, integrity=False):
     log.info(f"Source image virtual size: {VBYTES} bytes")
 
     # Setup cleanup context
-    with EncryptionCleanup(NBD_SRC, NBD_DST, SRC_MNT, DST_MNT, log):
+    with ImageCleanup(
+        umount_paths=[
+            f"{SRC_MNT}/boot/efi",
+            f"{SRC_MNT}/boot",
+            SRC_MNT,
+            f"{DST_MNT}/boot/efi",
+            f"{DST_MNT}/dev",
+            f"{DST_MNT}/proc",
+            f"{DST_MNT}/sys",
+            f"{DST_MNT}/run/systemd/resolve",
+            DST_MNT,
+        ],
+        mappers=["luksroot"],
+        nbd_devices=[NBD_SRC, NBD_DST],
+        rmdir_paths=[SRC_MNT, DST_MNT],
+        logger=log,
+    ):
         # ========== Step 1: Attach source image ==========
         log.info("[1/8] Attach source image (read-only) and mount it")
         attach_nbd(NBD_SRC, SRC_IMG, logger=log)
@@ -328,14 +298,8 @@ def encrypt_image(step_name, integrity=False):
 
         # ========== Step 2: Create destination encrypted image ==========
         log.info("[2/8] Create destination encrypted qcow2 (ESP + LUKS root)")
-        if integrity:
-            execute_local_command(
-                ["qemu-img", "create", "-f", "qcow2", DEST_IMG, "30G"], logger=log
-            )
-        else:
-            execute_local_command(
-                ["qemu-img", "create", "-f", "qcow2", DEST_IMG, str(VBYTES)], logger=log
-            )
+        size = "30G" if integrity else str(VBYTES)
+        create_qcow2(DEST_IMG, size, logger=log)
 
         attach_nbd(NBD_DST, DEST_IMG, logger=log)
 
@@ -379,9 +343,9 @@ def encrypt_image(step_name, integrity=False):
         # if integrity is enabled, add integrity options
         if integrity:
             log.info("Integrity protection enabled (hmac-sha256)")
-        luks_format(DST_CRYPT, LUKS_KEY, integrity=integrity, logger=log)
-        luks_open(DST_CRYPT, "luksroot", LUKS_KEY, logger=log)
-        mkfs_ext4("rootfs", "/dev/mapper/luksroot", logger=log)
+        prepare_luks_filesystem(
+            DST_CRYPT, "luksroot", LUKS_KEY, "rootfs", integrity=integrity, logger=log
+        )
 
         # ========== Step 5: Rsync source to destination ==========
         log.info("[5/8] Rsync source root -> destination root")

@@ -7,6 +7,52 @@ import time
 from simplicitee.utils.ssh import execute_local_command, run_root
 
 
+class ImageCleanup:
+    """Context manager tearing down mounts, LUKS mappings and NBD devices."""
+
+    def __init__(
+        self,
+        *,
+        umount_paths=None,
+        mappers=None,
+        nbd_devices=None,
+        rmdir_paths=None,
+        logger=None,
+    ) -> None:
+        self.umount_paths = umount_paths or []
+        self.mappers = mappers or []
+        self.nbd_devices = nbd_devices or []
+        self.rmdir_paths = rmdir_paths or []
+        self.logger = logger
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        self.logger.info("Cleanup: unmounting filesystems and detaching devices...")
+        safe_umount(*self.umount_paths, logger=self.logger)
+        for mapper in self.mappers:
+            safe_luks_close(mapper, logger=self.logger)
+        for device in self.nbd_devices:
+            try:
+                run_root(
+                    ["qemu-nbd", "-d", device],
+                    logger=self.logger,
+                    check=False,
+                    capture_output=True,
+                )
+            except OSError as e:
+                self.logger.warning(
+                    f"Cleanup: failed to detach NBD device {device}: {e}"
+                )
+        for path in self.rmdir_paths:
+            try:
+                if os.path.exists(path) and not is_mounted(path, logger=self.logger):
+                    os.rmdir(path)
+            except OSError as e:
+                self.logger.warning(f"Cleanup: failed to remove directory {path}: {e}")
+
+
 def attach_nbd(device: str, image: str, logger=None) -> None:
     """Load the NBD module and attach the image to the device (read-only)."""
     run_root(
@@ -27,9 +73,11 @@ def attach_nbd(device: str, image: str, logger=None) -> None:
     time.sleep(2)
 
 
-def detach_nbd(device: str, logger=None) -> None:
-    """Detach an NBD device, ignoring errors if it is not currently mapped."""
-    run_root(["qemu-nbd", "-d", device], logger=logger, check=False)
+def create_qcow2(path: str, size: str, logger=None) -> None:
+    """Create an empty qcow2 image of the given size."""
+    execute_local_command(
+        ["qemu-img", "create", "-f", "qcow2", path, size], logger=logger
+    )
 
 
 def generate_luks_key(path: str, logger=None) -> None:
@@ -67,9 +115,22 @@ def is_mounted(path: str, logger=None) -> bool:
     return result.returncode == 0
 
 
-def luks_format(drive: str, key: str, integrity: bool = False, logger=None) -> None:
-    """LUKS2-format a drive using AES-XTS (optionally integrity-protected)."""
-    cmd = [
+def mkfs_ext4(label: str, device: str, logger=None) -> None:
+    """Create an ext4 filesystem on a device."""
+    run_root(["mkfs.ext4", "-L", label, device], logger=logger)
+
+
+def prepare_luks_filesystem(
+    device: str,
+    mapper: str,
+    key: str,
+    label: str,
+    *,
+    integrity: bool = False,
+    logger=None,
+) -> None:
+    """Format a device with LUKS, open it and create an ext4 filesystem."""
+    luks_cmd = [
         "cryptsetup",
         "luksFormat",
         "--type",
@@ -83,19 +144,10 @@ def luks_format(drive: str, key: str, integrity: bool = False, logger=None) -> N
         "4096",
     ]
     if integrity:
-        cmd.extend(["--integrity", "hmac-sha256"])
-    cmd.extend([drive, key])
-    run_root(cmd, logger=logger)
-
-
-def luks_open(drive: str, mapper: str, key: str, logger=None) -> None:
-    """Open a drive through LUKS, mapping it to ``/dev/mapper/<mapper>``."""
-    run_root(["cryptsetup", "open", drive, mapper, "--key-file", key], logger=logger)
-
-
-def mkfs_ext4(label: str, device: str, logger=None) -> None:
-    """Create an ext4 filesystem on a device."""
-    run_root(["mkfs.ext4", "-L", label, device], logger=logger)
+        luks_cmd.extend(["--integrity", "hmac-sha256"])
+    run_root([*luks_cmd, device, key], logger=logger)
+    run_root(["cryptsetup", "open", device, mapper, "--key-file", key], logger=logger)
+    mkfs_ext4(label, f"/dev/mapper/{mapper}", logger=logger)
 
 
 def safe_luks_close(mapper: str, logger=None) -> None:
@@ -139,25 +191,6 @@ def safe_mount(
         ],
         logger=logger,
     )
-
-
-def safe_nbd_detach(device: str, logger=None) -> None:
-    """Detach an NBD device, ignoring errors if it is not mapped."""
-    try:
-        run_root(
-            ["qemu-nbd", "-d", device], logger=logger, check=False, capture_output=True
-        )
-    except OSError as e:
-        logger.warning(f"Cleanup: failed to detach NBD device {device}: {e}")
-
-
-def safe_rmdir(path: str, logger=None) -> None:
-    """Remove an empty directory that is not a mount point, ignoring errors."""
-    try:
-        if os.path.exists(path) and not is_mounted(path, logger=logger):
-            os.rmdir(path)
-    except OSError as e:
-        logger.warning(f"Cleanup: failed to remove directory {path}: {e}")
 
 
 def safe_umount(*paths: str, logger=None) -> None:

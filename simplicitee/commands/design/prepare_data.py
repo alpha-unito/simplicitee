@@ -7,44 +7,22 @@ import tomllib
 from simplicitee.utils import get_logger, paths
 from simplicitee.utils.configuration_file import Config, ConfigManager, DiskEntry
 from simplicitee.utils.images import (
+    ImageCleanup,
     attach_nbd,
+    create_qcow2,
     generate_luks_key,
     get_filesystem_uuid,
     get_luks_uuid,
-    luks_format,
-    luks_open,
     mkfs_ext4,
+    prepare_luks_filesystem,
     safe_luks_close,
     safe_mount,
-    safe_nbd_detach,
-    safe_rmdir,
     safe_umount,
 )
 from simplicitee.utils.kbs import provision_kbs_resource
 from simplicitee.utils.ssh import execute_local_command, run_root
 
 log = get_logger("simplicitee", level=logging.INFO)
-
-
-class DataEncryptionCleanup:
-    """Context manager for cleanup operations during data encryption."""
-
-    def __init__(self, nbd_device, mount_point, mapper_name, logger):
-        self.nbd_device = nbd_device
-        self.mount_point = mount_point
-        self.mapper_name = mapper_name
-        self.logger = logger
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, exc_type, exc_val, exc_tb):
-        self.logger.info("Cleanup: unmounting and detaching devices...")
-        safe_umount(self.mount_point, logger=self.logger)
-        if self.mapper_name:
-            safe_luks_close(self.mapper_name, logger=self.logger)
-        safe_nbd_detach(self.nbd_device, logger=self.logger)
-        safe_rmdir(self.mount_point, logger=self.logger)
 
 
 def prepare_data(step_name, data_file):
@@ -274,18 +252,21 @@ def prepare_data(step_name, data_file):
         disk_img = os.path.join(step_folder_path, f"{disk_name}.qcow2")
         disk_key = os.path.join(step_folder_path, f"{disk_name}.key")
         nbd_device = f"/dev/nbd{nbd_base + disk_idx}"
-        # mount_point = f"/mnt/{disk_name}_enc"
         mount_point = os.path.join(base_mnt, f"{disk_name}_enc")
-        mapper_name = f"luks_{disk_name}" if disk_type != "plain" else None
+        is_encrypted = disk_type != "plain"
+        mapper_name = f"luks_{disk_name}"
 
         log.info(f"Creating disk image: {disk_img}")
-        with DataEncryptionCleanup(nbd_device, mount_point, mapper_name, log):
+        with ImageCleanup(
+            umount_paths=[mount_point],
+            mappers=[mapper_name] if is_encrypted else [],
+            nbd_devices=[nbd_device],
+            rmdir_paths=[mount_point],
+            logger=log,
+        ):
             # Step 1: Create qcow2 image
             log.info("[1/6] Creating qcow2 image")
-            execute_local_command(
-                ["qemu-img", "create", "-f", "qcow2", disk_img, str(required_size)],
-                logger=log,
-            )
+            create_qcow2(disk_img, str(required_size), logger=log)
 
             # Step 2: Attach NBD device
             log.info("[2/6] Attaching NBD device")
@@ -294,7 +275,37 @@ def prepare_data(step_name, data_file):
             luks_uuid = None
             fs_uuid = None
 
-            if disk_type == "plain":
+            if is_encrypted:
+                # Encrypted disk (confidential or integrity)
+                # Step 3: Generate LUKS key (256 bits = 32 bytes)
+                log.info("[3/6] Generating LUKS key")
+                generate_luks_key(disk_key, logger=log)
+                log.info(f"LUKS key generated: {disk_key}")
+
+                # Step 4: LUKS format + open + filesystem
+                use_integrity = disk_type == "integ"
+                log.info(f"[4/6] Formatting with LUKS2 (integrity={use_integrity})")
+                if use_integrity:
+                    log.info("Integrity protection enabled (hmac-sha256)")
+                prepare_luks_filesystem(
+                    nbd_device,
+                    mapper_name,
+                    disk_key,
+                    f"{disk_name}fs",
+                    integrity=use_integrity,
+                    logger=log,
+                )
+
+                # Mount
+                log.info("Mounting encrypted filesystem")
+                os.makedirs(mount_point, exist_ok=True)
+                safe_mount((f"/dev/mapper/{mapper_name}", mount_point), logger=log)
+
+                # Get LUKS UUID
+                luks_uuid = get_luks_uuid(nbd_device, logger=log)
+                log.info(f"LUKS UUID: {luks_uuid}")
+
+            else:
                 # No encryption - just create filesystem directly
                 log.info("[3/6] Creating ext4 filesystem (no encryption)")
                 mkfs_ext4(f"{disk_name}fs", nbd_device, logger=log)
@@ -307,37 +318,6 @@ def prepare_data(step_name, data_file):
                 log.info("[4/6] Mounting filesystem")
                 os.makedirs(mount_point, exist_ok=True)
                 safe_mount((nbd_device, mount_point), logger=log)
-
-            else:
-                # Encrypted disk (confidential or integrity)
-                # Step 3: Generate LUKS key (256 bits = 32 bytes)
-                log.info("[3/6] Generating LUKS key")
-                generate_luks_key(disk_key, logger=log)
-                log.info(f"LUKS key generated: {disk_key}")
-
-                # Step 4: LUKS format
-                use_integrity = disk_type == "integ"
-                log.info(f"[4/6] Formatting with LUKS2 (integrity={use_integrity})")
-                if use_integrity:
-                    log.info("Integrity protection enabled (hmac-sha256)")
-                luks_format(nbd_device, disk_key, integrity=use_integrity, logger=log)
-
-                # Open LUKS device
-                log.info("Opening LUKS device")
-                luks_open(nbd_device, mapper_name, disk_key, logger=log)
-
-                # Create filesystem
-                log.info("Creating ext4 filesystem")
-                mkfs_ext4(f"{disk_name}fs", f"/dev/mapper/{mapper_name}", logger=log)
-
-                # Mount
-                log.info("Mounting encrypted filesystem")
-                os.makedirs(mount_point, exist_ok=True)
-                safe_mount((f"/dev/mapper/{mapper_name}", mount_point), logger=log)
-
-                # Get LUKS UUID
-                luks_uuid = get_luks_uuid(nbd_device, logger=log)
-                log.info(f"LUKS UUID: {luks_uuid}")
 
             # Step 5: Copy files
             log.info("[5/6] Copying files")
@@ -372,9 +352,7 @@ def prepare_data(step_name, data_file):
             if disk_type != "plain":
                 # Close LUKS
                 log.info("Closing LUKS device...")
-                run_root(
-                    ["cryptsetup", "luksClose", mapper_name], logger=log, check=False
-                )
+                safe_luks_close(mapper_name, logger=log)
 
         # Provision key to KBS for encrypted disks
         if disk_type != "plain":
