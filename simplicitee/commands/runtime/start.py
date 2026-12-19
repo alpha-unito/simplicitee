@@ -512,10 +512,8 @@ def calculate_sev_measurment(
                 .stdout.decode()
                 .strip()
             )
-        case "sev":
-            return "SEV measurement"
-        case "es":
-            return "ES measurement"
+        case _:
+            return ""
 
 
 async def find_free_cid(config):

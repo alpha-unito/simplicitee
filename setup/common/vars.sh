@@ -21,10 +21,8 @@ export STEE_DIRECT_KERNEL="vmlinuz"
 export STEE_DIRECT_INITRD="initramfs.cpio"
 export STEE_NOCC_DIR=$STEE_IMAGES_DIR/nocc
 export STEE_SNP_DIR=$STEE_IMAGES_DIR/snp
-export STEE_SEV_DIR=$STEE_IMAGES_DIR/sev
-export STEE_ES_DIR=$STEE_IMAGES_DIR/es
 export STEE_TDX_DIR=$STEE_IMAGES_DIR/tdx
-export STEE_TARGET_TEES=("nocc" "snp" "sev" "es" "tdx")
+export STEE_TARGET_TEES=("nocc" "snp" "tdx")
 
 # Steps
 export STEE_STEPS_DIR=$STEE_HOME/steps

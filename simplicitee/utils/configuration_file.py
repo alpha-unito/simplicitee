@@ -26,7 +26,7 @@ from pydantic import BaseModel, ValidationError, model_validator
 
 from simplicitee.utils import paths
 
-HardwareType = Literal["nocc", "snp", "es", "sev", "tdx", "sgx"]
+HardwareType = Literal["nocc", "snp", "tdx"]
 HARDWARE_KEYS = tuple(get_args(HardwareType))
 
 
@@ -78,20 +78,8 @@ class SNPConfig(BaseModel):
     cpu_family: str
 
 
-class ESConfig(BaseModel):
-    pass
-
-
-class SEVConfig(BaseModel):
-    pass
-
-
 class TDXConfig(BaseModel):
     cid: int | None = 0
-
-
-class SGXConfig(BaseModel):
-    pass
 
 
 class Config(BaseModel):
@@ -104,10 +92,7 @@ class Config(BaseModel):
     # Optional per-type sections (only the chosen one must be present)
     nocc: NoCCConfig | None = None
     snp: SNPConfig | None = None
-    es: ESConfig | None = None
-    sev: SEVConfig | None = None
     tdx: TDXConfig | None = None
-    sgx: SGXConfig | None = None
 
     @model_validator(mode="after")
     def validate_hardware_singleton(self):
@@ -202,10 +187,7 @@ class ConfigManager:
         hw_configs = {
             "nocc": None,
             "snp": None,
-            "es": None,
-            "sev": None,
             "tdx": None,
-            "sgx": None,
         }
 
         # Create the appropriate hardware config based on type
@@ -214,14 +196,8 @@ class ConfigManager:
                 hw_configs["nocc"] = NoCCConfig()
             case "snp":
                 hw_configs["snp"] = SNPConfig(cpu_family="")
-            case "es":
-                hw_configs["es"] = ESConfig()
-            case "sev":
-                hw_configs["sev"] = SEVConfig()
             case "tdx":
                 hw_configs["tdx"] = TDXConfig(cid=0)
-            case "sgx":
-                hw_configs["sgx"] = SGXConfig()
 
         empty_config = Config(
             remote_config=RemoteConfig(
@@ -325,10 +301,7 @@ class ConfigManager:
         model_classes = (
             NoCCConfig,
             SNPConfig,
-            ESConfig,
-            SEVConfig,
             TDXConfig,
-            SGXConfig,
         )
         model_map = dict(zip(HARDWARE_KEYS, model_classes))
         model_cls = model_map[hw]

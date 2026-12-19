@@ -464,8 +464,8 @@ dm_integrity
 virtio_net
 EOF
 
-# Add SEV-guest module for SNP/SEV hardware
-if [ "{hardware_type}" = "snp" ] || [ "{hardware_type}" = "sev" ] || [ "{hardware_type}" = "es" ]; then
+# Add SEV-guest module for SNP hardware
+if [ "{hardware_type}" = "snp" ]; then
 cat >> /etc/initramfs-tools/modules <<'EOF'
 # AMD SEV-SNP guest device
 sev-guest
