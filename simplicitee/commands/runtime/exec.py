@@ -93,7 +93,6 @@ async def execute_on_vm(
                 failure_default_msg="Unknown error during command execution.",
                 decode_errs=decode_errs,
             )
-            # log.error(f"##### Command output: {out[0]}, return code: {out[1]}")
             if out[1] == 0:
                 if out[0]:
                     log.info(out[0])
