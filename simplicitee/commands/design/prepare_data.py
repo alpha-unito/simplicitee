@@ -6,6 +6,20 @@ import tomllib
 
 from simplicitee.utils import get_logger, paths
 from simplicitee.utils.configuration_file import Config, ConfigManager, DiskEntry
+from simplicitee.utils.images import (
+    attach_nbd,
+    generate_luks_key,
+    get_filesystem_uuid,
+    get_luks_uuid,
+    luks_format,
+    luks_open,
+    mkfs_ext4,
+    safe_luks_close,
+    safe_mount,
+    safe_nbd_detach,
+    safe_rmdir,
+    safe_umount,
+)
 from simplicitee.utils.kbs import provision_kbs_resource
 from simplicitee.utils.ssh import execute_local_command, run_root
 
@@ -26,77 +40,11 @@ class DataEncryptionCleanup:
 
     def __exit__(self, exc_type, exc_val, exc_tb):
         self.logger.info("Cleanup: unmounting and detaching devices...")
-
-        # Unmount if mounted
-        try:
-            if (
-                run_root(
-                    ["mountpoint", "-q", self.mount_point],
-                    check=False,
-                    capture_output=True,
-                ).returncode
-                == 0
-            ):  # Is mounted
-                run_root(
-                    ["umount", "-R", self.mount_point],
-                    logger=self.logger,
-                    check=False,
-                    capture_output=True,
-                )
-        except OSError as e:
-            self.logger.warning(f"Cleanup: failed to unmount {self.mount_point}: {e}")
-
-        # Close LUKS if needed
+        safe_umount(self.mount_point, logger=self.logger)
         if self.mapper_name:
-            try:
-                if (
-                    run_root(
-                        ["cryptsetup", "status", self.mapper_name],
-                        check=False,
-                        capture_output=True,
-                    ).returncode
-                    == 0
-                ):
-                    run_root(
-                        ["cryptsetup", "luksClose", self.mapper_name],
-                        logger=self.logger,
-                        check=False,
-                        capture_output=True,
-                    )
-            except OSError as e:
-                self.logger.warning(
-                    f"Cleanup: failed to close LUKS {self.mapper_name}: {e}"
-                )
-
-        # Detach NBD
-        try:
-            run_root(
-                ["qemu-nbd", "-d", self.nbd_device],
-                logger=self.logger,
-                check=False,
-                capture_output=True,
-            )
-        except OSError as e:
-            self.logger.warning(
-                f"Cleanup: failed to detach NBD device {self.nbd_device}: {e}"
-            )
-
-        # Remove mount point
-        try:
-            if (
-                os.path.exists(self.mount_point)
-                and run_root(
-                    ["mountpoint", "-q", self.mount_point],
-                    check=False,
-                    capture_output=True,
-                ).returncode
-                != 0
-            ):  # Not a mountpoint
-                os.rmdir(self.mount_point)
-        except OSError as e:
-            self.logger.warning(
-                f"Cleanup: failed to remove mount point {self.mount_point}: {e}"
-            )
+            safe_luks_close(self.mapper_name, logger=self.logger)
+        safe_nbd_detach(self.nbd_device, logger=self.logger)
+        safe_rmdir(self.mount_point, logger=self.logger)
 
 
 def prepare_data(step_name, data_file):
@@ -341,10 +289,7 @@ def prepare_data(step_name, data_file):
 
             # Step 2: Attach NBD device
             log.info("[2/6] Attaching NBD device")
-            run_root(["modprobe", "nbd", "max_part=32"], logger=log, check=False)
-            run_root(["qemu-nbd", "-d", nbd_device], logger=log, check=False)
-            run_root(["qemu-nbd", "-c", nbd_device, disk_img], logger=log)
-            execute_local_command(["sleep", "2"], logger=log)
+            attach_nbd(nbd_device, disk_img, logger=log)
 
             luks_uuid = None
             fs_uuid = None
@@ -352,98 +297,46 @@ def prepare_data(step_name, data_file):
             if disk_type == "plain":
                 # No encryption - just create filesystem directly
                 log.info("[3/6] Creating ext4 filesystem (no encryption)")
-                run_root(["mkfs.ext4", "-L", f"{disk_name}fs", nbd_device], logger=log)
+                mkfs_ext4(f"{disk_name}fs", nbd_device, logger=log)
 
                 # Get filesystem UUID
                 log.info("Reading filesystem UUID")
-                fs_uuid = (
-                    run_root(
-                        ["blkid", "-s", "UUID", "-o", "value", nbd_device],
-                        logger=log,
-                        capture_output=True,
-                    )
-                    .stdout.decode()
-                    .strip()
-                )
+                fs_uuid = get_filesystem_uuid(nbd_device, logger=log)
                 log.info(f"Filesystem UUID: {fs_uuid}")
 
                 log.info("[4/6] Mounting filesystem")
                 os.makedirs(mount_point, exist_ok=True)
-                run_root(["mount", nbd_device, mount_point], logger=log)
+                safe_mount((nbd_device, mount_point), logger=log)
 
             else:
                 # Encrypted disk (confidential or integrity)
                 # Step 3: Generate LUKS key (256 bits = 32 bytes)
                 log.info("[3/6] Generating LUKS key")
-                with open(disk_key, "wb") as f:
-                    f.write(
-                        execute_local_command(
-                            ["head", "-c", "32", "/dev/urandom"],
-                            logger=log,
-                            capture_output=True,
-                        ).stdout
-                    )
-                os.chmod(disk_key, 0o600)
+                generate_luks_key(disk_key, logger=log)
                 log.info(f"LUKS key generated: {disk_key}")
 
                 # Step 4: LUKS format
                 use_integrity = disk_type == "integ"
                 log.info(f"[4/6] Formatting with LUKS2 (integrity={use_integrity})")
-                luks_cmd = [
-                    "cryptsetup",
-                    "luksFormat",
-                    "--type",
-                    "luks2",
-                    "--cipher",
-                    "aes-xts-plain64",
-                    "--key-size",
-                    "256",
-                    "--batch-mode",
-                    "--sector-size",
-                    "4096",
-                ]
-
                 if use_integrity:
-                    luks_cmd.extend(["--integrity", "hmac-sha256"])
                     log.info("Integrity protection enabled (hmac-sha256)")
-
-                luks_cmd.extend([nbd_device, disk_key])
-                run_root(luks_cmd, logger=log)
+                luks_format(nbd_device, disk_key, integrity=use_integrity, logger=log)
 
                 # Open LUKS device
                 log.info("Opening LUKS device")
-                run_root(
-                    [
-                        "cryptsetup",
-                        "open",
-                        nbd_device,
-                        mapper_name,
-                        "--key-file",
-                        disk_key,
-                    ],
-                    logger=log,
-                )
+                luks_open(nbd_device, mapper_name, disk_key, logger=log)
 
                 # Create filesystem
                 log.info("Creating ext4 filesystem")
-                run_root(
-                    ["mkfs.ext4", "-L", f"{disk_name}fs", f"/dev/mapper/{mapper_name}"],
-                    logger=log,
-                )
+                mkfs_ext4(f"{disk_name}fs", f"/dev/mapper/{mapper_name}", logger=log)
 
                 # Mount
                 log.info("Mounting encrypted filesystem")
                 os.makedirs(mount_point, exist_ok=True)
-                run_root(
-                    ["mount", f"/dev/mapper/{mapper_name}", mount_point], logger=log
-                )
+                safe_mount((f"/dev/mapper/{mapper_name}", mount_point), logger=log)
 
                 # Get LUKS UUID
-                luks_uuid = (
-                    run_root(["cryptsetup", "luksUUID", nbd_device], logger=log)
-                    .stdout.decode()
-                    .strip()
-                )
+                luks_uuid = get_luks_uuid(nbd_device, logger=log)
                 log.info(f"LUKS UUID: {luks_uuid}")
 
             # Step 5: Copy files
@@ -474,7 +367,7 @@ def prepare_data(step_name, data_file):
 
             # Unmount before cleanup
             log.info("Unmounting filesystem...")
-            run_root(["umount", mount_point], logger=log, check=False)
+            safe_umount(mount_point, logger=log)
 
             if disk_type != "plain":
                 # Close LUKS
