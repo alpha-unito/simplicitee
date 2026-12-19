@@ -25,7 +25,7 @@ from simplicitee.utils.images import (
     safe_mount,
 )
 from simplicitee.utils.kbs import provision_kbs_resource
-from simplicitee.utils.ssh import execute_local_command, run_root
+from simplicitee.utils.ssh import execute_local_command
 
 log = get_logger("simplicitee", level=logging.INFO)
 
@@ -35,7 +35,7 @@ def chmod_root(path: str, mode: int, logger=None):
     Change permissions on `path` using root privileges.
     """
     perm_str = oct(mode)[2:]  # 0o644 -> "644"
-    run_root(["chmod", perm_str, path], logger=logger)
+    execute_local_command(["chmod", perm_str, path], logger=logger)
 
 
 def write_root_file(
@@ -47,9 +47,11 @@ def write_root_file(
     Steps:
     - create a temp file as the normal user
     - write content into it
-    - sudo mkdir -p the parent dir
-    - sudo mv the temp file into place
-    - optionally sudo chmod the target file to `mode`
+    - mkdir -p the parent dir
+    - mv the temp file into place
+    - optionally chmod the target file to `mode`
+
+    Requires root privileges (run the invoking command with sudo).
     """
     # 1. temp file as normal user
     fd, tmp_path = tempfile.mkstemp()
@@ -60,16 +62,16 @@ def write_root_file(
         # 2. ensure parent dir exists (as root)
         parent = os.path.dirname(target_path)
         if parent:
-            run_root(["mkdir", "-p", parent], logger=logger)
+            execute_local_command(["mkdir", "-p", parent], logger=logger)
 
         # 3. move file into place as root
-        run_root(["mv", tmp_path, target_path], logger=logger)
+        execute_local_command(["mv", tmp_path, target_path], logger=logger)
 
         # 4. chmod as root if requested
         if mode is not None:
             # convert 0o644 -> "644"
             perm_str = oct(mode)[2:]
-            run_root(["chmod", perm_str, target_path], logger=logger)
+            execute_local_command(["chmod", perm_str, target_path], logger=logger)
 
     finally:
         # If mv failed, make sure temp file is gone
@@ -167,7 +169,9 @@ def encrypt_image(step_name, integrity=False):
         attach_nbd(NBD_SRC, SRC_IMG, logger=log)
 
         # Identify partitions
-        fdisk_output = run_root(["fdisk", "-l", NBD_SRC], logger=log).stdout.decode()
+        fdisk_output = execute_local_command(
+            ["fdisk", "-l", NBD_SRC], logger=log
+        ).stdout.decode()
 
         # Find root partition (largest non-special partition)
         SRC_ROOT = None
@@ -304,7 +308,7 @@ def encrypt_image(step_name, integrity=False):
         attach_nbd(NBD_DST, DEST_IMG, logger=log)
 
         # Partition destination
-        run_root(
+        execute_local_command(
             [
                 "parted",
                 "-s",
@@ -331,7 +335,7 @@ def encrypt_image(step_name, integrity=False):
         DST_ESP = f"{NBD_DST}p1"
         DST_CRYPT = f"{NBD_DST}p2"
 
-        run_root(["mkfs.vfat", "-F32", "-n", "EFI", DST_ESP], logger=log)
+        execute_local_command(["mkfs.vfat", "-F32", "-n", "EFI", DST_ESP], logger=log)
 
         # ========== Step 3: Generate LUKS key ==========
         log.info("[3/8] Generate LUKS key")
@@ -352,10 +356,10 @@ def encrypt_image(step_name, integrity=False):
         os.makedirs(DST_MNT, exist_ok=True)
         safe_mount(("/dev/mapper/luksroot", DST_MNT), logger=log)
 
-        run_root(["mkdir", "-p", f"{DST_MNT}/boot/efi"], logger=log)
+        execute_local_command(["mkdir", "-p", f"{DST_MNT}/boot/efi"], logger=log)
         safe_mount((DST_ESP, f"{DST_MNT}/boot/efi"), logger=log)
 
-        run_root(
+        execute_local_command(
             [
                 "rsync",
                 "-aHAX",
@@ -377,7 +381,7 @@ def encrypt_image(step_name, integrity=False):
         )
 
         if os.path.exists("/etc/resolv.conf"):
-            run_root(
+            execute_local_command(
                 ["cp", "-f", "/etc/resolv.conf", f"{DST_MNT}/etc/resolv.conf"],
                 logger=log,
             )
@@ -582,7 +586,9 @@ echo "$KVER" > /kernel.version
         )
 
         # Execute chroot script
-        run_root(["chroot", DST_MNT, "/tmp/setup_initramfs.sh"], logger=log)
+        execute_local_command(
+            ["chroot", DST_MNT, "/tmp/setup_initramfs.sh"], logger=log
+        )
 
         # Get kernel version from destination
         with open(f"{DST_MNT}/kernel.version") as f:

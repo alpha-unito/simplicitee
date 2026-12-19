@@ -4,7 +4,7 @@ import os
 import shlex
 import time
 
-from simplicitee.utils.ssh import execute_local_command, run_root
+from simplicitee.utils.ssh import execute_local_command
 
 
 class ImageCleanup:
@@ -35,7 +35,7 @@ class ImageCleanup:
             safe_luks_close(mapper, logger=self.logger)
         for device in self.nbd_devices:
             try:
-                run_root(
+                execute_local_command(
                     ["qemu-nbd", "-d", device],
                     logger=self.logger,
                     check=False,
@@ -55,7 +55,7 @@ class ImageCleanup:
 
 def attach_nbd(device: str, image: str, logger=None) -> None:
     """Load the NBD module and attach the image to the device (read-only)."""
-    run_root(
+    execute_local_command(
         [
             "bash",
             "-c",
@@ -93,7 +93,7 @@ def generate_luks_key(path: str, logger=None) -> None:
 
 def get_filesystem_uuid(device: str, logger=None) -> str:
     """Return the filesystem UUID of a device."""
-    result = run_root(
+    result = execute_local_command(
         ["blkid", "-s", "UUID", "-o", "value", device],
         logger=logger,
         check=True,
@@ -103,13 +103,15 @@ def get_filesystem_uuid(device: str, logger=None) -> str:
 
 def get_luks_uuid(drive: str, logger=None) -> str:
     """Return the LUKS header UUID of a drive."""
-    result = run_root(["cryptsetup", "luksUUID", drive], logger=logger, check=True)
+    result = execute_local_command(
+        ["cryptsetup", "luksUUID", drive], logger=logger, check=True
+    )
     return result.stdout.decode().strip()
 
 
 def is_mounted(path: str, logger=None) -> bool:
     """Check if path is currently a mount point."""
-    result = run_root(
+    result = execute_local_command(
         ["mountpoint", "-q", path], logger=logger, check=False, capture_output=True
     )
     return result.returncode == 0
@@ -117,7 +119,7 @@ def is_mounted(path: str, logger=None) -> bool:
 
 def mkfs_ext4(label: str, device: str, logger=None) -> None:
     """Create an ext4 filesystem on a device."""
-    run_root(["mkfs.ext4", "-L", label, device], logger=logger)
+    execute_local_command(["mkfs.ext4", "-L", label, device], logger=logger)
 
 
 def prepare_luks_filesystem(
@@ -145,8 +147,10 @@ def prepare_luks_filesystem(
     ]
     if integrity:
         luks_cmd.extend(["--integrity", "hmac-sha256"])
-    run_root([*luks_cmd, device, key], logger=logger)
-    run_root(["cryptsetup", "open", device, mapper, "--key-file", key], logger=logger)
+    execute_local_command([*luks_cmd, device, key], logger=logger)
+    execute_local_command(
+        ["cryptsetup", "open", device, mapper, "--key-file", key], logger=logger
+    )
     mkfs_ext4(label, f"/dev/mapper/{mapper}", logger=logger)
 
 
@@ -154,7 +158,7 @@ def safe_luks_close(mapper: str, logger=None) -> None:
     """Close a LUKS mapping if it is currently open, ignoring errors."""
     try:
         if (
-            run_root(
+            execute_local_command(
                 ["cryptsetup", "status", mapper],
                 logger=logger,
                 check=False,
@@ -162,7 +166,7 @@ def safe_luks_close(mapper: str, logger=None) -> None:
             ).returncode
             == 0
         ):
-            run_root(
+            execute_local_command(
                 ["cryptsetup", "luksClose", mapper],
                 logger=logger,
                 check=False,
@@ -183,7 +187,7 @@ def safe_mount(
         cmd.append("--bind")
     if read_only:
         cmd.extend(["-o", "ro"])
-    run_root(
+    execute_local_command(
         [
             "bash",
             "-c",
@@ -197,7 +201,7 @@ def safe_umount(*paths: str, logger=None) -> None:
     """Unmount all paths that are currently mounted."""
     try:
         if mounted := [p for p in paths if is_mounted(p, logger=logger)]:
-            run_root(
+            execute_local_command(
                 ["umount", *mounted], logger=logger, check=False, capture_output=True
             )
     except OSError as e:

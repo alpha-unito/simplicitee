@@ -22,6 +22,8 @@ SimpliciTEE will run locally in respect to the user. So the user machine needs a
 - openssl
 - cargo
 
+*Note*: The `encrypt-image` and `prepare-data` commands operate on block devices, LUKS volumes and mount points, so they must be run with root privileges (e.g. `sudo stee ...`).
+
 
 ## Install
 After the installation of the required tools, it is possible to build SimpliciTEE by starting from the current GitHub repository:
@@ -122,11 +124,13 @@ Parameters:
 ### `encrypt-image` command
 At this point there is an image that can run inside a machine that support the selected hardware (for instance AMD SEV-SNP). To guarantee an end-to-end protection, it is also necessary protect data at-rest. For do this you can encrypt the full disk of the VM with LUKS ana a randomly generated password:
 ```bash
-stee encrypt-image --step_name test_SNP \
+sudo stee encrypt-image --step_name test_SNP \
 --integrity
 ```
 Parameters:
 - `integrity` is a flag that enable also the integrity protection (`--integrity hmac-sha256` LUKS). Be careful if you want to use the integrity because it will take all the space of the virtual size of the disk. If you have an image with virtual disk size of 200G, it will take 200G during the creation of the integrity protected image.
+
+*Note*: This command requires root privileges. Run it with `sudo`, e.g. `sudo stee encrypt-image --step_name test_SNP`.
 
 ### `prepare-data` command
 It is possible also to create an arbitrary number of disk for data. These disks will be handled transparently by SimpliciTEE. The user must provide a TOML file like this:
@@ -167,11 +171,13 @@ Options for each additional disk:
 
 Once you prepare the file you can just give the command:
 ```bash
-stee prepare-data --step_name test_SNP \
+sudo stee prepare-data --step_name test_SNP \
 --data_file path_to_config_data.toml 
 ```
 
 All the keys for the encryption and/or integrity protection will be generated at the moment and managed securely by SimpliciTEE.
+
+*Note*: This command requires root privileges. Run it with `sudo`, e.g. `sudo stee prepare-data --step_name test_SNP --data_file path_to_config_data.toml`.
 
 ### `move` command
 When you are ready to move your VM to the remote provider you can give the following command:

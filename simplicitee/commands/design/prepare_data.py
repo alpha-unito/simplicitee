@@ -20,7 +20,7 @@ from simplicitee.utils.images import (
     safe_umount,
 )
 from simplicitee.utils.kbs import provision_kbs_resource
-from simplicitee.utils.ssh import execute_local_command, run_root
+from simplicitee.utils.ssh import execute_local_command
 
 log = get_logger("simplicitee", level=logging.INFO)
 
@@ -327,13 +327,15 @@ def prepare_data(step_name, data_file):
 
                 log.info(f"Copying: {file_path} -> {dest_path}")
                 if os.path.isdir(file_path):
-                    run_root(["cp", "-r", file_path, dest_path], logger=log)
+                    execute_local_command(
+                        ["cp", "-r", file_path, dest_path], logger=log
+                    )
                 else:
-                    run_root(["cp", file_path, dest_path], logger=log)
+                    execute_local_command(["cp", file_path, dest_path], logger=log)
 
                 log.info(f"Setting ownership to {username}:{username}")
                 try:
-                    run_root(
+                    execute_local_command(
                         ["chown", "-R", f"{username}:{username}", dest_path],
                         logger=log,
                         check=False,
