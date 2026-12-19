@@ -11,7 +11,7 @@ from simplicitee.utils.ssh import create_ssh_command, execute_local_command
 log = get_logger("simplicitee", level=logging.INFO)
 
 
-async def attach(step_name):
+async def attach(step_name: str) -> int:
     """
     Attach the local terminal to the VM for `step_name` via SSH (interactive session).
 

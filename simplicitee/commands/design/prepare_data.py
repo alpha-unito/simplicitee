@@ -25,7 +25,7 @@ from simplicitee.utils.ssh import execute_local_command
 log = get_logger("simplicitee", level=logging.INFO)
 
 
-def prepare_data(step_name, data_file):
+def prepare_data(step_name: str, data_file: str) -> int:
     """
     Create multiple disk images with different encryption types based on specifications.
 
@@ -125,6 +125,9 @@ def prepare_data(step_name, data_file):
         cfg = Config.model_validate(data)
         mgr.model = cfg
         mgr.save()
+
+    if (disk_entries := cfg.disks) is None:
+        raise RuntimeError("Configuration 'disks' field is not initialized.")
 
     # if in the disks_spec there are disks with the same name, or that already exist in cfg, error out
     # the same applies for mount points
@@ -384,8 +387,7 @@ def prepare_data(step_name, data_file):
             ),
             UUID=stored_uuid if stored_uuid else "",
         )
-        cfg.disks.append(disk_entry)
-
+        disk_entries.append(disk_entry)
         mgr.model = cfg
         mgr.save()
 

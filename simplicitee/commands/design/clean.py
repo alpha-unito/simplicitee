@@ -12,7 +12,7 @@ from simplicitee.utils.ssh import (
 log = get_logger("simplicitee", level=logging.INFO)
 
 
-async def clean(step_name, local=False, remote=False):
+async def clean(step_name: str, local: bool = False, remote: bool = False) -> None:
     if not local and not remote:
         log.error("At least one of local or remote must be True.")
         return

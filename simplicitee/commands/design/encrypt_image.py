@@ -2,6 +2,7 @@ import json
 import logging
 import os
 import tempfile
+from logging import Logger
 
 from simplicitee import (
     STEE_ENC_DIRECT_INITRD,
@@ -30,7 +31,7 @@ from simplicitee.utils.ssh import execute_local_command
 log = get_logger("simplicitee", level=logging.INFO)
 
 
-def chmod_root(path: str, mode: int, logger=None):
+def chmod_root(path: str, mode: int, logger: Logger | None = None) -> None:
     """
     Change permissions on `path` using root privileges.
     """
@@ -39,8 +40,11 @@ def chmod_root(path: str, mode: int, logger=None):
 
 
 def write_root_file(
-    target_path: str, content: str, logger=None, mode: int | None = None
-):
+    target_path: str,
+    content: str,
+    logger: Logger | None = None,
+    mode: int | None = None,
+) -> None:
     """
     Write `content` to `target_path` on a (possibly root-owned) filesystem.
 
@@ -79,7 +83,7 @@ def write_root_file(
             os.remove(tmp_path)
 
 
-def encrypt_image(step_name, integrity=False):
+def encrypt_image(step_name: str, integrity: bool = False) -> int | None:
     """
     Encrypt a VM image using LUKS full-disk encryption.
 
@@ -100,7 +104,7 @@ def encrypt_image(step_name, integrity=False):
     config_file_path = paths.get_step_config_file(step_name)
     if not os.path.exists(config_file_path):
         log.error(f"Configuration file does not exist: {config_file_path}")
-        return
+        return None
 
     mgr = ConfigManager(config_file_path)
     cfg = mgr.load()
@@ -192,9 +196,9 @@ def encrypt_image(step_name, integrity=False):
                 parts = line.split()
                 if len(parts) >= 5:
                     try:
-                        size = int(parts[3])
-                        if size > max_size:
-                            max_size = size
+                        partition_size = int(parts[3])
+                        if partition_size > max_size:
+                            max_size = partition_size
                             SRC_ROOT = parts[0]
                     except (ValueError, IndexError):
                         continue
@@ -652,3 +656,4 @@ echo "$KVER" > /kernel.version
             cfg = mgr.update("vm.luksUUID", LUUID)
 
     log.info("Cleanup completed successfully")
+    return None

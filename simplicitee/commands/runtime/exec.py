@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from collections.abc import Sequence
 
 from simplicitee.utils import get_logger
 from simplicitee.utils.configuration_file import load_step_config
@@ -16,9 +17,14 @@ MAX_ATTEMPTS = 1000
 ATTEMPT_DELAY_SECONDS = 4
 
 
-def create_process(
-    step_name, command, test=True, quiet=False, stdin=False, vm_user_ip=None
-):
+async def create_process(
+    step_name: str,
+    command: Sequence[str],
+    test: bool = True,
+    quiet: bool = False,
+    stdin: bool = False,
+    vm_user_ip: tuple[str | None, str | None] | None = None,
+) -> asyncio.subprocess.Process:
     # if quiet set logging level on None
     if quiet:
         log.setLevel(logging.CRITICAL)
@@ -28,15 +34,12 @@ def create_process(
 
     ssh_config_path = cfg.remote_config.ssh_config_path
     remote_host = cfg.remote_config.ssh_hostname
-    vm_ip = cfg.runtime.ip_address
-    vm_username = cfg.vm.username
 
     # allow callers to override the target VM user/ip (used when runtime hasn't
     # been persisted yet or when caller wants to explicitly target a given IP)
-    if vm_user_ip is None:
-        target_user_ip = (vm_username, vm_ip)
-    else:
-        target_user_ip = vm_user_ip
+    target_user_ip: tuple[str | None, str | None] = (
+        (cfg.vm.username, cfg.runtime.ip_address) if vm_user_ip is None else vm_user_ip
+    )
 
     # create the SSH command
     ssh_cmd = create_ssh_command(
@@ -47,27 +50,27 @@ def create_process(
         test=test,
         control_path=f"/tmp/ssh-{step_name}",
     )
-    return execute_command(ssh_cmd, stdin=stdin)
+    return await execute_command(ssh_cmd, stdin=stdin)
 
 
 async def execute_on_vm(
-    step_name,
-    command,
-    test=True,
-    quiet=False,
-    stdin=False,
-    max_attempts=MAX_ATTEMPTS,
-    vm_user_ip=None,
-    decode_errs=True,
-):
+    step_name: str,
+    command: Sequence[str],
+    test: bool = True,
+    quiet: bool = False,
+    stdin: bool = False,
+    max_attempts: int = MAX_ATTEMPTS,
+    vm_user_ip: tuple[str | None, str | None] | None = None,
+    decode_errs: bool = True,
+) -> tuple[str, int]:
     # if quiet set logging level on None
     if quiet:
         previous_level = log.level
         log.setLevel(logging.CRITICAL)
 
     attempt = 0
-    delay = ATTEMPT_DELAY_SECONDS
-    while attempt < MAX_ATTEMPTS:
+    delay: float = ATTEMPT_DELAY_SECONDS
+    while attempt < max_attempts:
         attempt += 1
         try:
             # create_process will construct the SSH command and return the coroutine from execute_command
@@ -112,3 +115,4 @@ async def execute_on_vm(
                 f"Exception during command execution {command} in VM {step_name} (attempt {attempt}/{MAX_ATTEMPTS}): {e}"
             )
             await asyncio.sleep(delay)
+    return "", 1

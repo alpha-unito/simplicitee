@@ -28,6 +28,7 @@ import os
 import re
 import tempfile
 from pathlib import Path
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -264,9 +265,10 @@ class RegoResourcePolicyFile:
             # Prefer working with a plain dict to inspect extra keys (pydantic
             # models may carry extras that are easier to access via model_dump).
             tdx_obj = ev.tdx
+            tdx_dict: dict[str, Any]
             if isinstance(tdx_obj, BaseModel):
                 try:
-                    tdx_dict = tdx_obj.model_dump()
+                    tdx_dict = tdx_obj.model_dump(exclude_none=False)
                 except (ValueError, RuntimeError) as e:
                     log.warning(f"Failed to dump TDX model: {e}")
                     tdx_dict = {}
@@ -277,27 +279,29 @@ class RegoResourcePolicyFile:
 
             # Determine if there's a quote.body object we can bind to `quote`.
             quote_binding = None
-            quote_dict = None
+            quote_dict: dict[str, Any] | None = None
 
             # literal 'quote.body' key
-            if "quote.body" in tdx_dict and isinstance(
-                tdx_dict.get("quote.body"), dict
-            ):
-                quote_binding = 'tdx["quote.body"]'
-                quote_dict = tdx_dict.get("quote.body")
+            if "quote.body" in tdx_dict:
+                qb = tdx_dict.get("quote.body")
+                if isinstance(qb, dict):
+                    quote_binding = 'tdx["quote.body"]'
+                    quote_dict = qb
             else:
                 # nested quote.body
                 if "quote" in tdx_dict:
                     q = tdx_dict.get("quote")
                     if isinstance(q, BaseModel):
                         try:
-                            q = q.model_dump()
+                            q = q.model_dump(exclude_none=False)
                         except (ValueError, RuntimeError) as e:
                             log.warning(f"Failed to dump quote model: {e}")
                             q = None
-                    if isinstance(q, dict) and isinstance(q.get("body"), dict):
-                        quote_binding = 'tdx["quote"]["body"]'
-                        quote_dict = q.get("body")
+                    if isinstance(q, dict):
+                        qb = q.get("body")
+                        if isinstance(qb, dict):
+                            quote_binding = 'tdx["quote"]["body"]'
+                            quote_dict = qb
 
             # If we can bind quote, emit the binding so subsequent checks use quote[...] form.
             if quote_binding:
@@ -329,7 +333,7 @@ class RegoResourcePolicyFile:
 
             for fname in tdx_fields:
                 # First, prefer values inside quote if present
-                val = None
+                val: str | None = None
                 if (
                     quote_dict is not None
                     and isinstance(quote_dict, dict)
@@ -350,8 +354,10 @@ class RegoResourcePolicyFile:
                         except (ValueError, RuntimeError) as e:
                             log.warning(f"Failed to dump quote model: {e}")
                             q = None
-                    if isinstance(q, dict) and fname in q:
-                        val = q.get(fname)
+                    if isinstance(q, dict):
+                        qv = q.get(fname)
+                        if qv is not None:
+                            val = qv
 
                 if val is None:
                     continue
@@ -362,10 +368,8 @@ class RegoResourcePolicyFile:
                     lines.append(f'quote["{fname}"] == "{self._rego_str(val)}"')
                 elif fname in tdx_dict:
                     lines.append(f'tdx["{fname}"] == "{self._rego_str(val)}"')
-                elif (
-                    "quote.body" in tdx_dict
-                    and isinstance(tdx_dict.get("quote.body"), dict)
-                    and fname in tdx_dict.get("quote.body")
+                elif "quote.body" in tdx_dict and isinstance(
+                    tdx_dict.get("quote.body"), dict
                 ):
                     # If literal quote.body key existed but we didn't bind it (shouldn't happen), reference it directly
                     lines.append(

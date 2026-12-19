@@ -11,20 +11,20 @@ from simplicitee import (
     STEE_OVMF_NAME,
 )
 from simplicitee.utils import get_logger, paths
-from simplicitee.utils.configuration_file import ConfigManager
+from simplicitee.utils.configuration_file import ConfigManager, HardwareType
 
 log = get_logger("simplicitee", level=logging.INFO)
 
 
 def init(
-    ssh_config_path,
-    host_name,
-    home_folder,
-    hardware_type,
-    hypervisor="/usr/bin/qemu-system-x86_64",
-    step_name="",
-    hardware_opts=None,
-):
+    ssh_config_path: str,
+    host_name: str,
+    home_folder: str,
+    hardware_type: HardwareType,
+    hypervisor: str = "/usr/bin/qemu-system-x86_64",
+    step_name: str = "",
+    hardware_opts: dict[str, str | int] | None = None,
+) -> str:
     """
     Initialize a new configuration file in the steps folder.
 

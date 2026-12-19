@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import tempfile
+from collections.abc import Mapping
 
 from simplicitee import (
     STEE_DIRECT_INITRD,
@@ -18,7 +19,7 @@ from simplicitee import (
 )
 from simplicitee.commands.runtime.exec import execute_on_vm
 from simplicitee.utils import get_logger, paths
-from simplicitee.utils.configuration_file import ConfigManager
+from simplicitee.utils.configuration_file import Config, ConfigManager
 from simplicitee.utils.kbs import apply_kbs_resource_policy
 from simplicitee.utils.policy_resource import Cpu0Token, RegoResourcePolicyFile
 from simplicitee.utils.ssh import (
@@ -31,7 +32,15 @@ from simplicitee.utils.ssh import (
 log = get_logger("simplicitee", level=logging.INFO)
 
 
-async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **extra):
+async def deploy_vm(
+    step_name: str,
+    vcpu: int,
+    memory: int,
+    ip_address: str,
+    mac_address: str,
+    fde: str,
+    extra: Mapping[str, str] | None = None,
+) -> None:
     """
     Deploy a VM image.
 
@@ -43,13 +52,13 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
         mac_address (str): MAC address to assign to the VM.
         fde (str): "plain" or "enc" or "integ" to indicate whether the image is plain, encrypted, or integrity-protected.
     """
-    # if some extra kwargs are provided, log them
+    # if some extra params were provided, log them
     nocc = ""
     if extra:
         log.info("Extra deployment parameter:")
         for key, value in extra.items():
             log.info(f"  {key}: {value}")
-        nocc = extra["extra"].get("nocc", "")
+        nocc = str(extra.get("nocc", ""))
 
     # check that step folder exists
     step_folder_path = paths.get_step_folder(step_name)
@@ -233,7 +242,11 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
             return
 
     elif hardware_type == "snp":
-        cpu_family = cfg.snp.cpu_family
+        snp_cfg = cfg.snp
+        if snp_cfg is None:
+            log.error("SNP configuration section is missing in the configuration file.")
+            return
+        cpu_family = snp_cfg.cpu_family
         if nocc == "":
             log.info("Calculating SEV-SNP measurement")
             result = calculate_sev_measurment(
@@ -470,7 +483,7 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
 
     # Save runtime configuration
     log.info("Saving runtime in the configuration file")
-    runtime_updates = {
+    runtime_updates: dict[str, str | int] = {
         "runtime.vcpu": vcpu,
         "runtime.memory": memory,
         "runtime.ip_address": ip_address,
@@ -483,8 +496,14 @@ async def deploy_vm(step_name, vcpu, memory, ip_address, mac_address, fde, **ext
 
 
 def calculate_sev_measurment(
-    vcpu, cpu_family, ovmf, kernel, initrd, cmdline, hardware_type
-):
+    vcpu: int,
+    cpu_family: str,
+    ovmf: str,
+    kernel: str,
+    initrd: str,
+    cmdline: str,
+    hardware_type: str,
+) -> str:
     match hardware_type:
         case "snp":
             command = [
@@ -516,7 +535,7 @@ def calculate_sev_measurment(
             return ""
 
 
-async def find_free_cid(config):
+async def find_free_cid(config: Config) -> int:
     ssh_config_path = config.remote_config.ssh_config_path
     remote_host = config.remote_config.ssh_hostname
 
@@ -533,7 +552,7 @@ async def find_free_cid(config):
         failure_default_msg="Failed to fetch used CIDs",
     )
     if returncode:
-        return
+        return 0
     # in result we have the used CIDs, one per line
     used_cids = set()
     for line in result.splitlines():
@@ -550,7 +569,9 @@ async def find_free_cid(config):
     return 0
 
 
-def create_tdx_config_for_measurement(ncpu, memory, bios, kernel, initrd, cmdline):
+def create_tdx_config_for_measurement(
+    ncpu: int, memory: int, bios: str, kernel: str, initrd: str, cmdline: str
+) -> str:
     # Return a JSON object containing the TDX configuration for measurement
     MOK_FOLDER = os.path.join(paths.get_images_folder("tdx"), "tdx-measure", "mok")
     config = {
@@ -579,7 +600,7 @@ def create_tdx_config_for_measurement(ncpu, memory, bios, kernel, initrd, cmdlin
         return tmp_file.name
 
 
-def calculate_tdx_measurement(metadata_file):
+def calculate_tdx_measurement(metadata_file: str) -> dict[str, str]:
     command = [
         os.path.join(
             paths.get_images_folder("tdx"),
@@ -594,7 +615,7 @@ def calculate_tdx_measurement(metadata_file):
     ]
     log.info(f"Running TDX measurement with command: {' '.join(command)}")
     result = execute_local_command(command, logger=log, check=True, capture_output=True)
-    measurements = {}
+    measurements: dict[str, str] = {}
     for line in result.stdout.decode().strip().splitlines():
         if line.startswith("MRTD:"):
             measurements["MRTD"] = line.split(":", 1)[1].strip()

@@ -15,7 +15,7 @@ from simplicitee.utils.ssh import (
 log = get_logger("simplicitee", level=logging.INFO)
 
 
-async def teardown_vm(step_name, force=False):
+async def teardown_vm(step_name: str, force: bool = False) -> tuple[str, int] | None:
     # load the configuration file
     conf_file_path = paths.get_step_config_file(step_name)
     mgr = ConfigManager(conf_file_path)
@@ -45,7 +45,7 @@ async def teardown_vm(step_name, force=False):
         if returncode:
             log.info("Updating configuration file to clean the runtime status")
             reset_runtime_config(mgr, hardware_type)
-            return
+            return None
 
         pid = result.strip()
         log.info(f"Killing VM process (pid): {pid}")
@@ -61,7 +61,7 @@ async def teardown_vm(step_name, force=False):
             failure_default_msg="Failed to kill VM process",
         )
         if returncode:
-            return
+            return None
     else:
         result, returncode = await execute_on_vm(
             step_name, ["sudo", "shutdown", "-h", "now"], test=True
@@ -97,5 +97,5 @@ async def teardown_vm(step_name, force=False):
     return result, returncode
 
 
-def kill_process_cmd(pid):
+def kill_process_cmd(pid: str) -> str:
     return f"kill -9 {pid}"

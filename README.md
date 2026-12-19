@@ -19,8 +19,7 @@ Verify the command-line installation with:
 stee --help
 ```
 
-The required host tools and alternative installation details are documented
-in [Installation and local requirements](docs/installation.md).
+The required host tools and alternative installation details are documented in [Installation and local requirements](docs/installation.md).
 
 ## Contribute to SimpliciTEE
 

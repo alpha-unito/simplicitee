@@ -7,7 +7,13 @@ from simplicitee.utils.ssh import run_remote_copy
 log = get_logger("simplicitee", level=logging.INFO)
 
 
-async def copy(step_name, local_file, remote_file, tool="scp", fetch=False):
+async def copy(
+    step_name: str,
+    local_file: str,
+    remote_file: str,
+    tool: str = "scp",
+    fetch: bool = False,
+) -> tuple[str, int]:
     """
     Copy a file or folder from local to remote step VM using `scp` or `rsync`.
 
@@ -21,11 +27,11 @@ async def copy(step_name, local_file, remote_file, tool="scp", fetch=False):
     # load the configuration so we can reuse ssh settings
     cfg = load_step_config(step_name)
 
-    ssh_config_path = getattr(cfg.remote_config, "ssh_config_path", None)
-    remote_host = getattr(cfg.remote_config, "ssh_hostname", None)
-    vm_ip = getattr(cfg.runtime, "ip_address", None)
-    vm_username = getattr(cfg.vm, "username", None)
-    target_user_ip = (vm_username, vm_ip)
+    ssh_config_path = cfg.remote_config.ssh_config_path
+    remote_host = cfg.remote_config.ssh_hostname
+    vm_ip = cfg.runtime.ip_address
+    vm_username = cfg.vm.username
+    target_user_ip: tuple[str | None, str | None] = (vm_username, vm_ip)
 
     if tool not in ("scp", "rsync"):
         raise ValueError("Unsupported tool; expected 'scp' or 'rsync'")
