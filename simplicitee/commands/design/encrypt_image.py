@@ -14,6 +14,20 @@ from simplicitee import (
 )
 from simplicitee.utils import get_logger, paths
 from simplicitee.utils.configuration_file import ConfigManager
+from simplicitee.utils.images import (
+    attach_nbd,
+    generate_luks_key,
+    get_filesystem_uuid,
+    get_luks_uuid,
+    luks_format,
+    luks_open,
+    mkfs_ext4,
+    safe_luks_close,
+    safe_mount,
+    safe_nbd_detach,
+    safe_rmdir,
+    safe_umount,
+)
 from simplicitee.utils.kbs import provision_kbs_resource
 from simplicitee.utils.ssh import execute_local_command, run_root
 
@@ -83,87 +97,30 @@ class EncryptionCleanup:
     def __exit__(self, exc_type, exc_val, exc_tb):
         self.logger.info("Cleanup: unmounting filesystems and detaching NBD devices...")
 
-        # Unmount source
-        self._safe_umount(f"{self.src_mnt}/boot/efi")
-        self._safe_umount(f"{self.src_mnt}/boot")
-        self._safe_umount(self.src_mnt)
-
-        # Unmount destination
-        self._safe_umount(f"{self.dst_mnt}/boot/efi")
-        self._safe_umount(f"{self.dst_mnt}/dev")
-        self._safe_umount(f"{self.dst_mnt}/proc")
-        self._safe_umount(f"{self.dst_mnt}/sys")
-        self._safe_umount(f"{self.dst_mnt}/run/systemd/resolve")
-        self._safe_umount(self.dst_mnt)
+        # Unmount source and destination in a single umount call (explicit paths, no -R)
+        safe_umount(
+            f"{self.src_mnt}/boot/efi",
+            f"{self.src_mnt}/boot",
+            self.src_mnt,
+            f"{self.dst_mnt}/boot/efi",
+            f"{self.dst_mnt}/dev",
+            f"{self.dst_mnt}/proc",
+            f"{self.dst_mnt}/sys",
+            f"{self.dst_mnt}/run/systemd/resolve",
+            self.dst_mnt,
+            logger=self.logger,
+        )
 
         # Close LUKS
-        try:
-            run_root(
-                ["cryptsetup", "status", "luksroot"],
-                logger=self.logger,
-                check=False,
-                capture_output=True,
-            )
-            run_root(
-                ["cryptsetup", "luksClose", "luksroot"],
-                logger=self.logger,
-                check=False,
-                capture_output=True,
-            )
-        except OSError as e:
-            self.logger.warning(f"Cleanup: failed to close LUKS 'luksroot': {e}")
+        safe_luks_close("luksroot", logger=self.logger)
 
         # Detach NBD
-        self._safe_nbd_detach(self.nbd_src)
-        self._safe_nbd_detach(self.nbd_dst)
+        safe_nbd_detach(self.nbd_src, logger=self.logger)
+        safe_nbd_detach(self.nbd_dst, logger=self.logger)
 
         # Remove mount directories
-        for mnt_dir in [self.src_mnt, self.dst_mnt]:
-            try:
-                if (
-                    os.path.exists(mnt_dir)
-                    and run_root(
-                        ["mountpoint", "-q", mnt_dir], check=False, capture_output=True
-                    ).returncode
-                    != 0
-                ):  # Not a mountpoint
-                    os.rmdir(mnt_dir)
-            except OSError as e:
-                self.logger.warning(
-                    f"Cleanup: failed to remove mount directory {mnt_dir}: {e}"
-                )
-
-    def _safe_umount(self, path):
-        """Safely unmount a path if it's mounted."""
-        try:
-            if (
-                run_root(
-                    ["mountpoint", "-q", path], check=False, capture_output=True
-                ).returncode
-                == 0
-            ):  # Is mounted
-                run_root(
-                    ["umount", "-R", path],
-                    logger=self.logger,
-                    check=False,
-                    capture_output=True,
-                )
-        except OSError as e:
-            self.logger.warning(f"Cleanup: failed to unmount {path}: {e}")
-
-    def _safe_nbd_detach(self, nbd_device):
-        """Safely detach an NBD device."""
-        try:
-            run_root(
-                ["qemu-nbd", "-d", nbd_device],
-                logger=self.logger,
-                check=False,
-                capture_output=True,
-            )
-        except OSError as e:
-            self.logger.warning(
-                f"Cleanup: failed to detach NBD device {nbd_device}: {e}"
-            )
+        safe_rmdir(self.src_mnt, logger=self.logger)
+        safe_rmdir(self.dst_mnt, logger=self.logger)
 
 
 def encrypt_image(step_name, integrity=False):
@@ -237,10 +194,7 @@ def encrypt_image(step_name, integrity=False):
     with EncryptionCleanup(NBD_SRC, NBD_DST, SRC_MNT, DST_MNT, log):
         # ========== Step 1: Attach source image ==========
         log.info("[1/8] Attach source image (read-only) and mount it")
-        run_root(["modprobe", "nbd", "max_part=32"], logger=log)
-        run_root(["qemu-nbd", "-d", NBD_SRC], logger=log, check=False)
-        run_root(["qemu-nbd", "-c", NBD_SRC, SRC_IMG], logger=log)
-        execute_local_command(["sleep", "2"], logger=log)
+        attach_nbd(NBD_SRC, SRC_IMG, logger=log)
 
         # Identify partitions
         fdisk_output = run_root(["fdisk", "-l", NBD_SRC], logger=log).stdout.decode()
@@ -287,14 +241,14 @@ def encrypt_image(step_name, integrity=False):
 
         # Mount source
         os.makedirs(SRC_MNT, exist_ok=True)
-        run_root(["mount", "-o", "ro", SRC_ROOT, SRC_MNT], logger=log)
+        safe_mount((SRC_ROOT, SRC_MNT), read_only=True, logger=log)
 
         if SRC_ESP:
             os.makedirs(f"{SRC_MNT}/boot/efi", exist_ok=True)
-            run_root(
-                ["mount", "-o", "ro", SRC_ESP, f"{SRC_MNT}/boot/efi"],
+            safe_mount(
+                (SRC_ESP, f"{SRC_MNT}/boot/efi"),
+                read_only=True,
                 logger=log,
-                check=False,
             )
 
         # Check for separate /boot partition
@@ -345,10 +299,10 @@ def encrypt_image(step_name, integrity=False):
 
                             if SRC_BOOT and os.path.exists(SRC_BOOT):
                                 os.makedirs(f"{SRC_MNT}/boot", exist_ok=True)
-                                run_root(
-                                    ["mount", "-o", "ro", SRC_BOOT, f"{SRC_MNT}/boot"],
+                                safe_mount(
+                                    (SRC_BOOT, f"{SRC_MNT}/boot"),
+                                    read_only=True,
                                     logger=log,
-                                    check=False,
                                 )
                             break
 
@@ -383,9 +337,7 @@ def encrypt_image(step_name, integrity=False):
                 ["qemu-img", "create", "-f", "qcow2", DEST_IMG, str(VBYTES)], logger=log
             )
 
-        run_root(["qemu-nbd", "-d", NBD_DST], logger=log, check=False)
-        run_root(["qemu-nbd", "-c", NBD_DST, DEST_IMG], logger=log)
-        execute_local_command(["sleep", "2"], logger=log)
+        attach_nbd(NBD_DST, DEST_IMG, logger=log)
 
         # Partition destination
         run_root(
@@ -419,54 +371,25 @@ def encrypt_image(step_name, integrity=False):
 
         # ========== Step 3: Generate LUKS key ==========
         log.info("[3/8] Generate LUKS key")
-        with open(LUKS_KEY, "wb") as f:
-            f.write(
-                execute_local_command(
-                    ["head", "-c", "32", "/dev/urandom"],
-                    logger=log,
-                    capture_output=True,
-                ).stdout
-            )
-        os.chmod(LUKS_KEY, 0o600)
+        generate_luks_key(LUKS_KEY, logger=log)
 
         # ========== Step 4: LUKS format and open ==========
         log.info("[4/8] LUKS format + open destination root, mkfs")
 
         # if integrity is enabled, add integrity options
-        luks_cmd = [
-            "cryptsetup",
-            "luksFormat",
-            "--type",
-            "luks2",
-            "--cipher",
-            "aes-xts-plain64",
-            "--key-size",
-            "256",
-            "--batch-mode",
-            "--sector-size",
-            "4096",
-        ]
         if integrity:
-            luks_cmd.extend(["--integrity", "hmac-sha256"])
             log.info("Integrity protection enabled (hmac-sha256)")
-        luks_cmd.extend([DST_CRYPT, LUKS_KEY])
-
-        run_root(luks_cmd, logger=log)
-
-        run_root(
-            ["cryptsetup", "open", DST_CRYPT, "luksroot", "--key-file", LUKS_KEY],
-            logger=log,
-        )
-
-        run_root(["mkfs.ext4", "-L", "rootfs", "/dev/mapper/luksroot"], logger=log)
+        luks_format(DST_CRYPT, LUKS_KEY, integrity=integrity, logger=log)
+        luks_open(DST_CRYPT, "luksroot", LUKS_KEY, logger=log)
+        mkfs_ext4("rootfs", "/dev/mapper/luksroot", logger=log)
 
         # ========== Step 5: Rsync source to destination ==========
         log.info("[5/8] Rsync source root -> destination root")
         os.makedirs(DST_MNT, exist_ok=True)
-        run_root(["mount", "-o", "rw", "/dev/mapper/luksroot", DST_MNT], logger=log)
+        safe_mount(("/dev/mapper/luksroot", DST_MNT), logger=log)
 
         run_root(["mkdir", "-p", f"{DST_MNT}/boot/efi"], logger=log)
-        run_root(["mount", DST_ESP, f"{DST_MNT}/boot/efi"], logger=log)
+        safe_mount((DST_ESP, f"{DST_MNT}/boot/efi"), logger=log)
 
         run_root(
             [
@@ -481,62 +404,40 @@ def encrypt_image(step_name, integrity=False):
         )
 
         # Prepare chroot environment
-        run_root(["mount", "--bind", "/dev", f"{DST_MNT}/dev"], logger=log)
-        run_root(["mount", "--bind", "/proc", f"{DST_MNT}/proc"], logger=log)
-        run_root(["mount", "--bind", "/sys", f"{DST_MNT}/sys"], logger=log)
+        safe_mount(
+            ("/dev", f"{DST_MNT}/dev"),
+            ("/proc", f"{DST_MNT}/proc"),
+            ("/sys", f"{DST_MNT}/sys"),
+            bind=True,
+            logger=log,
+        )
 
         if os.path.exists("/etc/resolv.conf"):
             run_root(
                 ["cp", "-f", "/etc/resolv.conf", f"{DST_MNT}/etc/resolv.conf"],
                 logger=log,
-                check=False,
             )
 
         if os.path.exists("/run/systemd/resolve"):
             os.makedirs(f"{DST_MNT}/run/systemd/resolve", exist_ok=True)
-            run_root(
-                [
-                    "mount",
-                    "--bind",
-                    "/run/systemd/resolve",
-                    f"{DST_MNT}/run/systemd/resolve",
-                ],
+            safe_mount(
+                ("/run/systemd/resolve", f"{DST_MNT}/run/systemd/resolve"),
+                bind=True,
                 logger=log,
-                check=False,
             )
 
         # ========== Step 6: Configure crypttab/fstab and initramfs hooks ==========
         log.info("[6/8] Write crypttab/fstab and add initramfs hook + local-top")
 
         # Get UUIDs
-        LUUID = (
-            run_root(["cryptsetup", "luksUUID", DST_CRYPT], logger=log)
-            .stdout.decode()
-            .strip()
-        )
+        LUUID = get_luks_uuid(DST_CRYPT, logger=log)
         log.info(f"LUKS UUID: {LUUID}")
 
         # Filesystem UUID for / (luksroot)
-        ROOT_UUID = (
-            run_root(
-                ["blkid", "-s", "UUID", "-o", "value", "/dev/mapper/luksroot"],
-                logger=log,
-                capture_output=True,
-            )
-            .stdout.decode()
-            .strip()
-        )
+        ROOT_UUID = get_filesystem_uuid("/dev/mapper/luksroot", logger=log)
 
         # Filesystem UUID for ESP (/boot/efi)
-        ESP_UUID = (
-            run_root(
-                ["blkid", "-s", "UUID", "-o", "value", DST_ESP],
-                logger=log,
-                capture_output=True,
-            )
-            .stdout.decode()
-            .strip()
-        )
+        ESP_UUID = get_filesystem_uuid(DST_ESP, logger=log)
 
         # Write crypttab
         luks_key_path = paths.get_luks_key_path(integrity)
