@@ -1,48 +1,53 @@
 # Contribute to SimpliciTEE
 
-As a first step, clone SimpliciTEE from [GitHub](https://github.com/alpha-unito/simplicitee)
+## Development setup
+
+Clone the repository and install all dependencies with
+[uv](https://docs.astral.sh/uv/):
+
 ```bash
 git clone git@github.com:alpha-unito/simplicitee.git
-```
-
-SimpliciTEE uses the [uv package manager](https://docs.astral.sh/uv/) to manage dependencies. If `uv` is not present on your system, you can install it as described in the [official documentation](https://docs.astral.sh/uv/getting-started/installation/).
-
-Then, you can install all the required packages using the `uv sync` command
-
-```bash
 cd simplicitee
 uv sync --all-extras
 ```
 
-## Continuous Integration
+The optional `streamflow` extra installs the SimpliciTEE StreamFlow plugin
+dependencies as well.
 
-SimpliciTEE relies on [GitHub Actions](https://github.com/features/actions) for Continuous Integration (CI) and Continuous Distribution (CD).
-Only maintainers take care of the CD pipeline. In order to publish a new version of the software on PyPI and Docker Hub distributions, a maintainer only has to augment the version number in the `pyproject.toml` file and run a `uv sync --all-extras` command to update the `uv.lock` file accordingly.
+## Checks before opening a pull request
 
-Instead, everyone in the community can contribute to the SimpliciTEE codebase by opening a Pull Request (PR). Running the entire suite of SimpliciTEE tests is part of the CI pipeline.
-However, it is also possible (and advisable) to run tests locally before opening a PR, as explained [below](#simplicitee-tests).
+Run the repository's formatting, spelling, typing, and compilation checks:
 
-### SimpliciTEE tests
-Some non regression tests are supplied using [pytest](https://docs.pytest.org/en/7.3.x/getting-started.html). You can execute all the available tests with the following command
-```bash
-uv run make test
-```
-
-Otherwise, you can execute only a specific test file. For example, to run the tests on a specific command, you can use
-```bash
-uv run pytest tests/test_command.py
-```
-
-### Code style
-SimpliciTEE supports Python 3.11 to 3.15, so use compatible code features.
-
-The SimpliciTEE code style complies with [PEP 8](https://peps.python.org/pep-0008/). You can verify that your PR respects the code style with the following command
 ```bash
 uv run make format-check codespell-check
+uv run make typing
+python -m compileall -q simplicitee
 ```
 
-You can also apply the suggested changes in bulk with the following command
+The repository currently has no substantive unit tests; `tests/` contains only
+the package initializer, so `uv run pytest` collects zero tests. Run it when
+adding or working with tests:
+
 ```bash
-uv run make format codespell
+uv run pytest
 ```
-Use it carefully as it modifies the target files in place to target Python 3.11+ (see the `Makefile`).
+
+The supported Python versions are 3.11 through 3.15. Use the existing
+`Makefile`, `pyproject.toml`, and
+[CI workflow](.github/workflows/ci-tests.yml) as the source of truth for
+automated checks.
+
+## Documentation
+
+User-facing installation and operation instructions are in
+[`docs/`](docs/README.md). In particular:
+
+- [Installation and local requirements](docs/installation.md)
+- [Cloud/provider requirements](docs/cloud.md)
+- [Setup phase](docs/setup.md)
+- [Design commands](docs/design.md)
+- [Runtime commands](docs/runtime.md)
+
+Open a pull request for changes and describe the behavior that changed,
+including the checks you ran locally. Only maintainers publish releases and
+update distribution metadata.
