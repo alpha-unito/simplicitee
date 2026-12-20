@@ -15,8 +15,8 @@ Primary responsibilities:
 Public API (high level):
 - ``Cpu0Token``: Pydantic model describing the minimal token shape used by
     policy constraints.
-- ``RegoResourcePolicyFile``: class with ``add_allow_for_resource``,
-    ``remove_allow_for_resource``, and ``list_allow_resources`` methods.
+- ``RegoResourcePolicyFile``: class with ``add_allow_for_resource`` and
+    ``remove_allow_for_resource`` methods.
 
 See the classes and method docstrings below for usage examples and details.
 """
@@ -43,14 +43,8 @@ log = get_logger("simplicitee", level=logging.INFO)
 
 class TrustVector(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
-    instance_identity: int | None = Field(default=None, alias="instance-identity")
     configuration: int | None = None
-    executables: int | None = None
-    file_system: int | None = Field(default=None, alias="file-system")
     hardware: int | None = None
-    runtime_opaque: int | None = Field(default=None, alias="runtime-opaque")
-    storage_opaque: int | None = Field(default=None, alias="storage-opaque")
-    sourced_data: int | None = Field(default=None, alias="sourced-data")
 
 
 class SnpClaims(BaseModel):
@@ -61,13 +55,6 @@ class SnpClaims(BaseModel):
 class TdxClaims(BaseModel):
     model_config = ConfigDict(extra="allow")
     mr_td: str | None = None
-    # mr_config_id: Optional[str] = None
-    # mr_owner: Optional[str] = None
-    # mr_owner_config: Optional[str] = None
-    rt_mr0: str | None = None
-    rt_mr1: str | None = None
-    rt_mr2: str | None = None
-    # rt_mr3: Optional[str] = None
 
 
 class AnnotatedEvidence(BaseModel):
@@ -106,7 +93,6 @@ class RegoResourcePolicyFile:
 
     - add_allow_for_resource(resource: str, cpu0: Cpu0Token) -> None
     - remove_allow_for_resource(resource: str) -> bool
-    - list_allow_resources() -> List[str]
     """
 
     # match a whole:  allow [:= <expr>] if { ... }
@@ -171,16 +157,6 @@ class RegoResourcePolicyFile:
         if changed:
             self._write_atomic(text)
         return changed
-
-    def list_allow_resources(self) -> list[str]:
-        text = self._read()
-        resources: list[str] = []
-        for m in self._ALLOW_BLOCK_RE.finditer(text):
-            block = m.group(0)
-            r = self._RES_LINE_RE.search(block)
-            if r:
-                resources.append(r.group("res"))
-        return resources
 
     # ---------- internals ----------
 

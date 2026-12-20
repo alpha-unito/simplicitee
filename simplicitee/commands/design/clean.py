@@ -4,6 +4,7 @@ import shutil
 
 from simplicitee.utils import get_logger, paths
 from simplicitee.utils.configuration_file import load_step_config
+from simplicitee.utils.exception import RemoteOperationError, ValidationError
 from simplicitee.utils.ssh import (
     create_ssh_command,
     run_ssh,
@@ -14,12 +15,12 @@ log = get_logger("simplicitee", level=logging.INFO)
 
 async def clean(step_name: str, local: bool = False, remote: bool = False) -> None:
     if not local and not remote:
-        log.error("At least one of local or remote must be True.")
-        return
+        raise ValidationError("At least one of local or remote must be True.")
 
     if local and not remote:
         log.warning(
-            "Cleaning only the local step folder may lead to inconsistencies if the remote folder is not cleaned as well. Do you want to proceed? (y/n)"
+            "Cleaning only the local step folder may lead to inconsistencies if the "
+            "remote folder is not cleaned as well. Do you want to proceed? (y/n)"
         )
         answer = input().strip().lower()
         if answer != "y":
@@ -41,11 +42,12 @@ async def clean(step_name: str, local: bool = False, remote: bool = False) -> No
         _, returncode = await run_ssh(
             ssh_command,
             logger=log,
-            success_msg="Remote step folder removed successfully.",
-            failure_default_msg="Unknown error during remote step folder removal.",
         )
         if returncode:
-            return
+            raise RemoteOperationError(
+                f"Failed to remove remote step folder: {remote_step_folder}"
+            )
+        log.info(f"Remote step folder {remote_step_folder} removed successfully.")
 
     if local:
         local_step_folder = paths.get_step_folder(step_name)

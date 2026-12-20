@@ -6,6 +6,12 @@ import tomllib
 
 from simplicitee.utils import get_logger, paths
 from simplicitee.utils.configuration_file import Config, ConfigManager, DiskEntry
+from simplicitee.utils.exception import (
+    ConfigurationError,
+    LocalFileError,
+    SimpliciTEEError,
+    ValidationError,
+)
 from simplicitee.utils.images import (
     ImageCleanup,
     attach_nbd,
@@ -25,7 +31,7 @@ from simplicitee.utils.ssh import execute_local_command
 log = get_logger("simplicitee", level=logging.INFO)
 
 
-def prepare_data(step_name: str, data_file: str) -> int:
+def prepare_data(step_name: str, data_file: str) -> None:
     """
     Create multiple disk images with different encryption types based on specifications.
 
@@ -50,15 +56,16 @@ def prepare_data(step_name: str, data_file: str) -> int:
         # or a percentage string (e.g. "20%"). If omitted, default 0.2 (20%) is used.
         overhead = 0.15
 
-    Returns:
-        int: 0 on success, 1 on failure
+    Raises:
+        LocalFileError: if the data file does not exist.
+        ValidationError: if the disk specifications are invalid.
+        ConfigurationError: if the TOML is malformed or the config is unusable.
     """
 
     step_folder_path = paths.get_step_folder(step_name)
 
     if not os.path.exists(data_file):
-        log.error(f"Data file does not exist: {data_file}")
-        return 1
+        raise LocalFileError(f"Data file does not exist: {data_file}")
 
     # Load the TOML file with disk specifications
     log.info(f"Loading disk specifications from: {data_file}")
@@ -67,45 +74,39 @@ def prepare_data(step_name: str, data_file: str) -> int:
             data_config = tomllib.load(f)
 
         if "disks" not in data_config:
-            log.error("TOML file must contain a 'disks' array")
-            return 1
+            raise ConfigurationError("TOML file must contain a 'disks' array")
 
         disks_spec = data_config["disks"]
         if not disks_spec:
-            log.error("No disks specified in the configuration file")
-            return 1
+            raise ValidationError("No disks specified in the configuration file")
 
         log.info(f"Found {len(disks_spec)} disk(s) in the specifications file")
     except (OSError, KeyError, tomllib.TOMLDecodeError) as e:
-        log.error(f"Failed to load disk specifications: {e}")
-        return 1
+        raise ConfigurationError(f"Failed to load disk specifications: {e}") from e
 
     # Validate disk specifications
     for idx, disk in enumerate(disks_spec):
         if "name" not in disk:
-            log.error(f"Disk #{idx} missing 'name' field")
-            return 1
+            raise ValidationError(f"Disk #{idx} missing 'name' field")
         if "remote_mount" not in disk:
-            log.error(f"Disk '{disk.get('name')}' missing 'remote_mount' field")
-            return 1
+            raise ValidationError(
+                f"Disk '{disk.get('name')}' missing 'remote_mount' field"
+            )
         if "files" not in disk:
-            log.error(f"Disk '{disk.get('name')}' missing 'files' field")
-            return 1
+            raise ValidationError(f"Disk '{disk.get('name')}' missing 'files' field")
         if "type" not in disk:
-            log.error(f"Disk '{disk.get('name')}' missing 'type' field")
-            return 1
+            raise ValidationError(f"Disk '{disk.get('name')}' missing 'type' field")
         if disk["type"] not in ["plain", "enc", "integ"]:
-            log.error(f"Disk '{disk.get('name')}' has invalid type: {disk['type']}")
-            return 1
+            raise ValidationError(
+                f"Disk '{disk.get('name')}' has invalid type: {disk['type']}"
+            )
         if "username" not in disk:
-            log.error(f"Disk '{disk.get('name')}' missing 'username' field")
-            return 1
+            raise ValidationError(f"Disk '{disk.get('name')}' missing 'username' field")
 
         # Verify all files exist
         for file_path in disk["files"]:
             if not os.path.exists(file_path):
-                log.error(f"File or folder does not exist: {file_path}")
-                return 1
+                raise LocalFileError(f"File or folder does not exist: {file_path}")
 
     # Load existing configuration
     config_file_path = paths.get_step_config_file(step_name)
@@ -127,7 +128,7 @@ def prepare_data(step_name: str, data_file: str) -> int:
         mgr.save()
 
     if (disk_entries := cfg.disks) is None:
-        raise RuntimeError("Configuration 'disks' field is not initialized.")
+        raise ConfigurationError("Configuration 'disks' field is not initialized.")
 
     # if in the disks_spec there are disks with the same name, or that already exist in cfg, error out
     # the same applies for mount points
@@ -139,17 +140,21 @@ def prepare_data(step_name: str, data_file: str) -> int:
         disk_name = disk["name"]
         mount_point = disk["remote_mount"]
         if disk_name in specified_disk_names:
-            log.error(f"Duplicate disk name '{disk_name}' in specifications")
-            return 1
+            raise ValidationError(
+                f"Duplicate disk name '{disk_name}' in specifications"
+            )
         if disk_name in existing_disk_names:
-            log.error(f"Disk name '{disk_name}' already exists in configuration")
-            return 1
+            raise ValidationError(
+                f"Disk name '{disk_name}' already exists in configuration"
+            )
         if mount_point in specified_mount_points:
-            log.error(f"Duplicate mount point '{mount_point}' in specifications")
-            return 1
+            raise ValidationError(
+                f"Duplicate mount point '{mount_point}' in specifications"
+            )
         if mount_point in existing_mount_points:
-            log.error(f"Mount point '{mount_point}' already exists in configuration")
-            return 1
+            raise ValidationError(
+                f"Mount point '{mount_point}' already exists in configuration"
+            )
         specified_mount_points.add(mount_point)
         specified_disk_names.add(disk_name)
 
@@ -188,8 +193,9 @@ def prepare_data(step_name: str, data_file: str) -> int:
                 total_size += size
                 log.info(f"  {file_path}: {size} bytes")
             except (ValueError, OSError, subprocess.CalledProcessError) as e:
-                log.error(f"Failed to calculate size for {file_path}: {e}")
-                return 1
+                raise SimpliciTEEError(
+                    f"Failed to calculate size for {file_path}: {e}"
+                ) from e
 
         # Determine overhead to apply: per-disk TOML `overhead` if present, otherwise default to 20%.
         # Two-component overhead calculation
@@ -410,5 +416,3 @@ def prepare_data(step_name: str, data_file: str) -> int:
     log.info("All disks created successfully!")
     log.info(f"Total disks: {len(disks_spec)}")
     log.info("=" * 60)
-
-    return 0

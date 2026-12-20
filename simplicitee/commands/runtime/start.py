@@ -4,6 +4,7 @@ import logging
 import os
 import tempfile
 from collections.abc import Mapping
+from typing import Any
 
 from simplicitee import (
     STEE_DIRECT_INITRD,
@@ -20,16 +21,61 @@ from simplicitee import (
 from simplicitee.commands.runtime.exec import execute_on_vm
 from simplicitee.utils import get_logger, paths
 from simplicitee.utils.configuration_file import Config, ConfigManager
+from simplicitee.utils.exception import (
+    ConfigurationError,
+    RemoteOperationError,
+)
 from simplicitee.utils.kbs import apply_kbs_resource_policy
 from simplicitee.utils.policy_resource import Cpu0Token, RegoResourcePolicyFile
 from simplicitee.utils.ssh import (
     create_ssh_command,
+    ensure_remote_file_exists,
     execute_local_command,
-    remote_file_exists,
     run_ssh,
 )
 
 log = get_logger("simplicitee", level=logging.INFO)
+
+
+async def _apply_kbs_policy_and_launch(
+    cfg: Config,
+    resource_policy_file: str,
+    qemu_command: list[str],
+) -> None:
+    log.info("Applying updated resource policy to KBS")
+    apply_kbs_resource_policy(
+        cfg.attestation.kbs_client,
+        cfg.attestation.kbs_cert_file,
+        cfg.attestation.kbs_url,
+        cfg.attestation.kbs_admin_key,
+        resource_policy_file,
+        logger=log,
+    )
+    result, returncode = await run_ssh(
+        create_ssh_command(
+            cfg.remote_config.ssh_config_path,
+            cfg.remote_config.ssh_hostname,
+            qemu_command,
+            (None, None),
+            test=False,
+        ),
+        logger=log,
+    )
+    if returncode:
+        raise RemoteOperationError(f"Failed to start the VM: {result}")
+
+
+def _cpu0_attestation_token(evidence: dict[str, Any]) -> Cpu0Token:
+    return Cpu0Token.model_validate(
+        {
+            "ear.status": "affirming",
+            "ear.trustworthiness-vector": {
+                "hardware": 2,
+                "configuration": 2,
+            },
+            "ear.veraison.annotated-evidence": evidence,
+        }
+    )
 
 
 async def deploy_vm(
@@ -69,77 +115,60 @@ async def deploy_vm(
     cfg = mgr.load()
 
     # extract required configuration details
-    ssh_config_path = cfg.remote_config.ssh_config_path
-    remote_host = cfg.remote_config.ssh_hostname
     remote_home = cfg.remote_config.remote_home
     hypervisor = cfg.remote_config.remote_hypervisor
     hardware_type = cfg.remote_config.hardware_type
-    kbs_client = cfg.attestation.kbs_client
-    kbs_url = cfg.attestation.kbs_url
-    kbs_cert = cfg.attestation.kbs_cert_file
-    auth_private_key = cfg.attestation.kbs_admin_key
 
     # remote locations
     remote_step_folder_path = os.path.join(remote_home, step_name)
 
     step_ovmf = os.path.join(step_folder_path, STEE_OVMF_NAME)
     remote_step_ovmf = os.path.join(remote_step_folder_path, STEE_OVMF_NAME)
-    if fde == "enc":
-        remote_step_image = os.path.join(remote_step_folder_path, STEE_ENC_IMAGE_NAME)
-        remote_step_kernel = os.path.join(
-            remote_step_folder_path, STEE_ENC_DIRECT_KERNEL
-        )
-        remote_step_initrd = os.path.join(
-            remote_step_folder_path, STEE_ENC_DIRECT_INITRD
-        )
-        step_kernel = os.path.join(step_folder_path, STEE_ENC_DIRECT_KERNEL)
-        step_initrd = os.path.join(step_folder_path, STEE_ENC_DIRECT_INITRD)
-        luksUUID = cfg.vm.luksUUID
-        luks_key_path = paths.get_luks_key_path(False)
-    elif fde == "integ":
-        remote_step_image = os.path.join(remote_step_folder_path, STEE_INTEG_IMAGE_NAME)
-        remote_step_kernel = os.path.join(
-            remote_step_folder_path, STEE_INTEG_DIRECT_KERNEL
-        )
-        remote_step_initrd = os.path.join(
-            remote_step_folder_path, STEE_INTEG_DIRECT_INITRD
-        )
-        step_kernel = os.path.join(step_folder_path, STEE_INTEG_DIRECT_KERNEL)
-        step_initrd = os.path.join(step_folder_path, STEE_INTEG_DIRECT_INITRD)
-        luksUUID = cfg.vm.luksUUID_integrity
-        luks_key_path = paths.get_luks_key_path(True)
-    else:
-        remote_step_image = os.path.join(remote_step_folder_path, STEE_IMAGE_NAME)
-        remote_step_kernel = os.path.join(remote_step_folder_path, STEE_DIRECT_KERNEL)
-        remote_step_initrd = os.path.join(remote_step_folder_path, STEE_DIRECT_INITRD)
-        step_kernel = os.path.join(step_folder_path, STEE_DIRECT_KERNEL)
-        step_initrd = os.path.join(step_folder_path, STEE_DIRECT_INITRD)
+    # select the artifact filenames + LUKS key flags for the requested FDE mode
+    fde_opts: dict[str, tuple[str, str, str, str, bool]] = {
+        "enc": (
+            STEE_ENC_IMAGE_NAME,
+            STEE_ENC_DIRECT_KERNEL,
+            STEE_ENC_DIRECT_INITRD,
+            cfg.vm.luksUUID,
+            False,
+        ),
+        "integ": (
+            STEE_INTEG_IMAGE_NAME,
+            STEE_INTEG_DIRECT_KERNEL,
+            STEE_INTEG_DIRECT_INITRD,
+            cfg.vm.luksUUID_integrity,
+            True,
+        ),
+        "plain": (
+            STEE_IMAGE_NAME,
+            STEE_DIRECT_KERNEL,
+            STEE_DIRECT_INITRD,
+            "",
+            False,
+        ),
+    }
+    remote_image_name, remote_kernel_name, remote_initrd_name, luksUUID, integrity = (
+        fde_opts[fde] if fde in fde_opts else fde_opts["plain"]
+    )
+    remote_step_image = os.path.join(remote_step_folder_path, remote_image_name)
+    remote_step_kernel = os.path.join(remote_step_folder_path, remote_kernel_name)
+    remote_step_initrd = os.path.join(remote_step_folder_path, remote_initrd_name)
+    step_kernel = os.path.join(step_folder_path, remote_kernel_name)
+    step_initrd = os.path.join(step_folder_path, remote_initrd_name)
+    luks_key_path = paths.get_luks_key_path(integrity)
 
     if fde in ["enc", "integ"] and not luksUUID:
-        log.error(
+        raise ConfigurationError(
             "LUKS UUID not found in the configuration file. Cannot proceed with encrypted image deployment."
         )
-        return
 
-    # check if image file exists remotely
+    # check that the image, OVMF, kernel, and initrd files exist remotely
     log.info("Checking remotely for VM image file")
-    if not await remote_file_exists(
-        cfg.remote_config.ssh_config_path,
-        cfg.remote_config.ssh_hostname,
-        remote_step_image,
-    ):
-        log.info(f"VM image file not found remotely ({remote_step_image})")
-        return
+    await ensure_remote_file_exists(cfg, remote_step_image, "VM image file")
 
-    # check for OVMF file
     log.info("Checking remotely for OVMF file")
-    if not await remote_file_exists(
-        cfg.remote_config.ssh_config_path,
-        cfg.remote_config.ssh_hostname,
-        remote_step_ovmf,
-    ):
-        log.info(f"OVMF file not found remotely ({remote_step_ovmf})")
-        return
+    await ensure_remote_file_exists(cfg, remote_step_ovmf, "OVMF file")
 
     # check for disks
     qemu_disk_command = ""
@@ -151,43 +180,23 @@ async def deploy_vm(
                 remote_step_folder_path, disk.name + ".qcow2"
             )
             log.info(f"Checking remotely for additional disk files: {remote_disk_path}")
-            # check that disk file exists remotely
-            if not await remote_file_exists(
-                cfg.remote_config.ssh_config_path,
-                cfg.remote_config.ssh_hostname,
-                remote_disk_path,
-            ):
-                log.info(f"Disk file not found remotely ({remote_disk_path})")
-                return
+            await ensure_remote_file_exists(cfg, remote_disk_path, "Disk file")
             qemu_disk_command += f" -drive if=none,format=qcow2,file={remote_disk_path},id={disk.name} -device scsi-hd,drive={disk.name},bootindex={boot_index} "
             # Use the stored UUID (LUKS UUID for encrypted disks, filesystem UUID for plain disks)
             disk_uuid = disk.UUID if disk.UUID else ""
             if not disk_uuid:
-                log.error(
+                raise ConfigurationError(
                     f"Disk {disk.name} has no UUID set in configuration. Run prepare_data again."
                 )
-                return
             qemu_append_command += f" disk={disk.name}:{disk.mount_point}:{disk_uuid} "
             boot_index += 1
 
     # check for kernel and initrd files
     log.info("Checking remotely for kernel file")
-    if not await remote_file_exists(
-        cfg.remote_config.ssh_config_path,
-        cfg.remote_config.ssh_hostname,
-        remote_step_kernel,
-    ):
-        log.info(f"Kernel file not found remotely ({remote_step_kernel})")
-        return
+    await ensure_remote_file_exists(cfg, remote_step_kernel, "Kernel file")
 
     log.info("Checking remotely for initrd file")
-    if not await remote_file_exists(
-        cfg.remote_config.ssh_config_path,
-        cfg.remote_config.ssh_hostname,
-        remote_step_initrd,
-    ):
-        log.info(f"Initrd file not found remotely ({remote_step_initrd})")
-        return
+    await ensure_remote_file_exists(cfg, remote_step_initrd, "Initrd file")
 
     if fde in ["enc", "integ"]:
         qemu_append_command += f' cryptopts=source=UUID={luksUUID},target=luksroot,key={luks_key_path},luks root=/dev/mapper/luksroot" '
@@ -206,151 +215,109 @@ async def deploy_vm(
     resource_policy_file = os.path.join(
         paths.get_home(), "attestation", "resource_policy.rego"
     )
-    if hardware_type == "nocc":
-        log.info("Deploying VM in no-CC mode")
-        tok_mgr = RegoResourcePolicyFile(resource_policy_file)
-        tok_mgr.add_allow_for_resource(f"/{step_name}/keys/", None)
-
-        # applying the new resource policy to the KBS (same pattern as other modes)
-        log.info("Applying updated resource policy to KBS")
-        apply_kbs_resource_policy(
-            kbs_client,
-            kbs_cert,
-            kbs_url,
-            auth_private_key,
-            resource_policy_file,
-            logger=log,
-        )
-
-        qemu_command = f"{hypervisor} -enable-kvm -machine q35 -m {memory}M -smp {vcpu} -device virtio-scsi-pci,id=scsi0 -drive if=none,format=qcow2,file={remote_step_image},id=root_disk -device scsi-hd,drive=root_disk,bootindex=1 {qemu_disk_command} -netdev bridge,id=vmnic,br=virbr0 -device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic,romfile=,mac={mac_address} -display none -daemonize -bios {remote_step_ovmf} {qemu_direct_command} {qemu_append_command}"
-        log.info(f"Starting VM with command: {qemu_command}")
-
-        ssh_qemu_command = create_ssh_command(
-            ssh_config_path,
-            remote_host,
-            qemu_command.split(" "),
-            (None, None),
-            test=False,
-        )
-        _, returncode = await run_ssh(
-            ssh_qemu_command,
-            logger=log,
-            success_msg="VM started successfully in no-CC mode",
-            failure_default_msg="Failed to start VM in no-CC mode",
-        )
-        if returncode:
-            return
-
-    elif hardware_type == "snp":
-        snp_cfg = cfg.snp
-        if snp_cfg is None:
-            log.error("SNP configuration section is missing in the configuration file.")
-            return
-        cpu_family = snp_cfg.cpu_family
-        if nocc == "":
-            log.info("Calculating SEV-SNP measurement")
-            result = calculate_sev_measurment(
-                vcpu,
-                cpu_family,
-                step_ovmf,
-                step_kernel,
-                step_initrd,
-                cmdline_for_measurement,
-                hardware_type,
-            )
-            log.info(f"SEV-SNP Measurement (base64): {result}")
-            tok = Cpu0Token.model_validate(
-                {
-                    "ear.status": "affirming",
-                    "ear.trustworthiness-vector": {"hardware": 2, "configuration": 2},
-                    "ear.veraison.annotated-evidence": {
-                        "snp": {"measurement": f"{result}"}
-                    },
-                }
-            )
-            tok_mgr = RegoResourcePolicyFile(resource_policy_file)
-            tok_mgr.add_allow_for_resource(f"/{step_name}/keys/", tok)
-            log.info("Deploying VM in SEV-SNP mode")
-            qemu_command = f"{hypervisor} -enable-kvm -cpu {cpu_family} -machine q35 -smp {vcpu} -m {memory}M -no-reboot -bios {remote_step_ovmf} -netdev bridge,id=vmnic,br=virbr0 -device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic,romfile=,mac={mac_address} -device virtio-scsi-pci,id=scsi0,disable-legacy=on,iommu_platform=true -drive file={remote_step_image},if=none,id=root_disk,format=qcow2 -device scsi-hd,drive=root_disk,bootindex=1 {qemu_disk_command} -machine memory-encryption=sev0,vmport=off -object memory-backend-memfd,id=ram1,size={memory}M,share=true,prealloc=false -machine memory-backend=ram1 -object sev-snp-guest,id=sev0,policy=0x30000,cbitpos=51,reduced-phys-bits=1{kernel_hashes_option} -vga none -display none -daemonize {qemu_direct_command} {qemu_append_command}"
-            log.info(f"Starting VM with command: {qemu_command}")
-        else:
+    match hardware_type:
+        case "nocc":
+            log.info(f"Deploying VM in no-CC mode for step {step_name}")
             tok_mgr = RegoResourcePolicyFile(resource_policy_file)
             tok_mgr.add_allow_for_resource(f"/{step_name}/keys/", None)
-            log.info("Deploying VM in without SEV-SNP mode")
-            qemu_command = f"{hypervisor} -enable-kvm -cpu {cpu_family} -machine q35,vmport=off -smp {vcpu} -m {memory}M -no-reboot -netdev bridge,id=vmnic,br=virbr0 -device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic,romfile=,mac={mac_address} -device virtio-scsi-pci,id=scsi0,disable-legacy=on,iommu_platform=true -drive file={remote_step_image},if=none,id=root_disk,format=qcow2 -device scsi-hd,drive=root_disk,bootindex=1 {qemu_disk_command} -vga none -display none -daemonize {qemu_direct_command} {qemu_append_command}"
-            log.info(f"Starting VM with command: {qemu_command}")
 
-        # applying the new resource policy to the KBS
-        log.info("Applying updated resource policy to KBS")
-        apply_kbs_resource_policy(
-            kbs_client,
-            kbs_cert,
-            kbs_url,
-            auth_private_key,
-            resource_policy_file,
-            logger=log,
-        )
+            qemu_command = f"{hypervisor} -enable-kvm -machine q35 -m {memory}M -smp {vcpu} -device virtio-scsi-pci,id=scsi0 -drive if=none,format=qcow2,file={remote_step_image},id=root_disk -device scsi-hd,drive=root_disk,bootindex=1 {qemu_disk_command} -netdev bridge,id=vmnic,br=virbr0 -device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic,romfile=,mac={mac_address} -display none -daemonize -bios {remote_step_ovmf} {qemu_direct_command} {qemu_append_command}"
+            log.info(f"Starting VM for step {step_name} with command: {qemu_command}")
 
-        ssh_qemu_command = create_ssh_command(
-            ssh_config_path,
-            remote_host,
-            qemu_command.split(" "),
-            (None, None),
-            test=False,
-        )
-        _, returncode = await run_ssh(
-            ssh_qemu_command,
-            logger=log,
-            success_msg=f"VM {step_name} started successfully",
-            failure_default_msg=f"Failed to start VM {step_name}",
-        )
-        if returncode:
-            return
-
-    elif hardware_type == "tdx":
-        log.info("Deploying VM in TDX mode")
-        # Build the command as a string to properly handle the JSON object through shell the JSON object needs to be in single quotes with double quotes inside for proper shell parsing
-        tdx_json = '{"qom-type":"tdx-guest","id":"tdx","quote-generation-socket":{"type":"vsock","cid":"2","port":"4050"}}'
-        if nocc == "":
-            log.info("Checking for free CID in the remote host")
-            cid = await find_free_cid(cfg)
-            if cid == 0:
-                return
-            qemu_command = (
-                f"{hypervisor} -cpu host -accel kvm "
-                f"-machine q35,kernel_irqchip=split,confidential-guest-support=tdx,memory-backend=mem0 "
-                f"-m {memory}M -smp {vcpu} "
-                f"-object '{tdx_json}' "
-                f"-object memory-backend-ram,id=mem0,size={memory}M "
-                f"-bios {remote_step_ovmf} "
-                f"-netdev bridge,id=vmnic,br=virbr0 "
-                f"-device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic,romfile=,mac={mac_address} "
-                f"-device virtio-scsi-pci,id=scsi0,disable-legacy=on,iommu_platform=true "
-                f"-drive file={remote_step_image},if=none,id=root_disk,format=qcow2 "
-                f"-device scsi-hd,drive=root_disk,bootindex=1 "
-                f"{qemu_disk_command}"
-                f"-device vhost-vsock-pci,guest-cid={cid} "
-                f"-nographic -vga none -display none -daemonize -nodefaults "
-                f"{qemu_direct_command}"
-                f"{qemu_append_command}"
+            await _apply_kbs_policy_and_launch(
+                cfg,
+                resource_policy_file,
+                qemu_command.split(" "),
             )
+            log.info(f"VM started successfully in no-CC mode for step {step_name}")
+        case "snp":
+            snp_cfg = cfg.snp
+            if snp_cfg is None:
+                raise ConfigurationError(
+                    "SNP configuration section is missing in the configuration file."
+                )
+            cpu_family = snp_cfg.cpu_family
+            if nocc == "":
+                log.info(f"Calculating SEV-SNP measurement for step {step_name}")
+                result = calculate_sev_measurment(
+                    vcpu,
+                    cpu_family,
+                    step_ovmf,
+                    step_kernel,
+                    step_initrd,
+                    cmdline_for_measurement,
+                    hardware_type,
+                )
+                log.info(f"SEV-SNP Measurement for step {step_name} (base64): {result}")
+                tok = _cpu0_attestation_token({"snp": {"measurement": result}})
+                tok_mgr = RegoResourcePolicyFile(resource_policy_file)
+                tok_mgr.add_allow_for_resource(f"/{step_name}/keys/", tok)
+                log.info("Deploying VM in SEV-SNP mode")
+                qemu_command = f"{hypervisor} -enable-kvm -cpu {cpu_family} -machine q35 -smp {vcpu} -m {memory}M -no-reboot -bios {remote_step_ovmf} -netdev bridge,id=vmnic,br=virbr0 -device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic,romfile=,mac={mac_address} -device virtio-scsi-pci,id=scsi0,disable-legacy=on,iommu_platform=true -drive file={remote_step_image},if=none,id=root_disk,format=qcow2 -device scsi-hd,drive=root_disk,bootindex=1 {qemu_disk_command} -machine memory-encryption=sev0,vmport=off -object memory-backend-memfd,id=ram1,size={memory}M,share=true,prealloc=false -machine memory-backend=ram1 -object sev-snp-guest,id=sev0,policy=0x30000,cbitpos=51,reduced-phys-bits=1{kernel_hashes_option} -vga none -display none -daemonize {qemu_direct_command} {qemu_append_command}"
+                log.info(
+                    f"Starting VM for step {step_name} with command: {qemu_command}"
+                )
+            else:
+                tok_mgr = RegoResourcePolicyFile(resource_policy_file)
+                tok_mgr.add_allow_for_resource(f"/{step_name}/keys/", None)
+                log.info(f"Deploying VM in without SEV-SNP mode for step {step_name}")
+                qemu_command = f"{hypervisor} -enable-kvm -cpu {cpu_family} -machine q35,vmport=off -smp {vcpu} -m {memory}M -no-reboot -netdev bridge,id=vmnic,br=virbr0 -device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic,romfile=,mac={mac_address} -device virtio-scsi-pci,id=scsi0,disable-legacy=on,iommu_platform=true -drive file={remote_step_image},if=none,id=root_disk,format=qcow2 -device scsi-hd,drive=root_disk,bootindex=1 {qemu_disk_command} -vga none -display none -daemonize {qemu_direct_command} {qemu_append_command}"
+                log.info(
+                    f"Starting VM for step {step_name} with command: {qemu_command}"
+                )
 
-            log.info("Calculating TDX measurements")
-            metadata_file = create_tdx_config_for_measurement(
-                vcpu,
-                memory,
-                step_ovmf,
-                step_kernel,
-                step_initrd,
-                cmdline_for_measurement,
+            await _apply_kbs_policy_and_launch(
+                cfg,
+                resource_policy_file,
+                qemu_command.split(" "),
             )
-            measurements = calculate_tdx_measurement(metadata_file)
+            log.info(f"VM started successfully for step {step_name}")
 
-            tok = Cpu0Token.model_validate(
-                {
-                    "ear.status": "affirming",
-                    "ear.trustworthiness-vector": {"hardware": 2, "configuration": 2},
-                    "ear.veraison.annotated-evidence": {
+        case "tdx":
+            log.info("Deploying VM in TDX mode")
+            # Build the command as a string to properly handle the JSON object through shell the JSON object needs to be in single quotes with double quotes inside for proper shell parsing
+            tdx_json = '{"qom-type":"tdx-guest","id":"tdx","quote-generation-socket":{"type":"vsock","cid":"2","port":"4050"}}'
+            if nocc == "":
+                log.info(
+                    f"Checking for free CID in the remote host for step {step_name}"
+                )
+                cid = await find_free_cid(cfg)
+                if cid == 0:
+                    raise RemoteOperationError(
+                        f"No free vhost-vsock CID found for step {step_name}."
+                    )
+                qemu_command = (
+                    f"{hypervisor} -cpu host -accel kvm "
+                    f"-machine q35,kernel_irqchip=split,confidential-guest-support=tdx,memory-backend=mem0 "
+                    f"-m {memory}M -smp {vcpu} "
+                    f"-object '{tdx_json}' "
+                    f"-object memory-backend-ram,id=mem0,size={memory}M "
+                    f"-bios {remote_step_ovmf} "
+                    f"-netdev bridge,id=vmnic,br=virbr0 "
+                    f"-device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic,romfile=,mac={mac_address} "
+                    f"-device virtio-scsi-pci,id=scsi0,disable-legacy=on,iommu_platform=true "
+                    f"-drive file={remote_step_image},if=none,id=root_disk,format=qcow2 "
+                    f"-device scsi-hd,drive=root_disk,bootindex=1 "
+                    f"{qemu_disk_command}"
+                    f"-device vhost-vsock-pci,guest-cid={cid} "
+                    f"-nographic -vga none -display none -daemonize -nodefaults "
+                    f"{qemu_direct_command}"
+                    f"{qemu_append_command}"
+                )
+
+                log.info(f"Calculating TDX measurements for step {step_name}")
+                metadata_file = create_tdx_config_for_measurement(
+                    vcpu,
+                    memory,
+                    step_ovmf,
+                    step_kernel,
+                    step_initrd,
+                    cmdline_for_measurement,
+                )
+                measurements = calculate_tdx_measurement(metadata_file)
+
+                tok = _cpu0_attestation_token(
+                    {
                         "tdx": {
                             "quote": {
                                 "body": {
@@ -360,57 +327,37 @@ async def deploy_vm(
                                 }
                             }
                         }
-                    },
-                }
+                    }
+                )
+                tok_mgr = RegoResourcePolicyFile(resource_policy_file)
+                tok_mgr.add_allow_for_resource(f"/{step_name}/keys/", tok)
+            else:
+                qemu_command = (
+                    f"{hypervisor} -cpu host -accel kvm "
+                    f"-machine q35,kernel_irqchip=split "
+                    f"-m {memory}M -smp {vcpu} "
+                    f"-bios {remote_step_ovmf} "
+                    f"-netdev bridge,id=vmnic,br=virbr0 "
+                    f"-device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic,romfile=,mac={mac_address} "
+                    f"-device virtio-scsi-pci,id=scsi0,disable-legacy=on,iommu_platform=true "
+                    f"-drive file={remote_step_image},if=none,id=root_disk,format=qcow2 "
+                    f"-device scsi-hd,drive=root_disk,bootindex=1 "
+                    f"{qemu_disk_command}"
+                    f"-nographic -vga none -display none -daemonize -nodefaults "
+                    f"{qemu_direct_command}"
+                    f"{qemu_append_command}"
+                )
+
+                tok_mgr = RegoResourcePolicyFile(resource_policy_file)
+                tok_mgr.add_allow_for_resource(f"/{step_name}/keys/", None)
+
+            log.info(f"Starting VM for step {step_name} with command: {qemu_command}")
+            await _apply_kbs_policy_and_launch(
+                cfg,
+                resource_policy_file,
+                [qemu_command],
             )
-            tok_mgr = RegoResourcePolicyFile(resource_policy_file)
-            tok_mgr.add_allow_for_resource(f"/{step_name}/keys/", tok)
-        else:
-            qemu_command = (
-                f"{hypervisor} -cpu host -accel kvm "
-                f"-machine q35,kernel_irqchip=split "
-                f"-m {memory}M -smp {vcpu} "
-                f"-bios {remote_step_ovmf} "
-                f"-netdev bridge,id=vmnic,br=virbr0 "
-                f"-device virtio-net-pci,disable-legacy=on,iommu_platform=true,netdev=vmnic,romfile=,mac={mac_address} "
-                f"-device virtio-scsi-pci,id=scsi0,disable-legacy=on,iommu_platform=true "
-                f"-drive file={remote_step_image},if=none,id=root_disk,format=qcow2 "
-                f"-device scsi-hd,drive=root_disk,bootindex=1 "
-                f"{qemu_disk_command}"
-                f"-nographic -vga none -display none -daemonize -nodefaults "
-                f"{qemu_direct_command}"
-                f"{qemu_append_command}"
-            )
-
-            tok_mgr = RegoResourcePolicyFile(resource_policy_file)
-            tok_mgr.add_allow_for_resource(f"/{step_name}/keys/", None)
-
-        # applying the new resource policy to the KBS
-        log.info("Applying updated resource policy to KBS")
-        apply_kbs_resource_policy(
-            kbs_client,
-            kbs_cert,
-            kbs_url,
-            auth_private_key,
-            resource_policy_file,
-            logger=log,
-        )
-
-        log.info(f"Starting VM with command: {qemu_command}")
-        ssh_qemu_command = create_ssh_command(
-            ssh_config_path, remote_host, [qemu_command], (None, None), test=False
-        )
-        _, returncode = await run_ssh(
-            ssh_qemu_command,
-            logger=log,
-            success_msg="VM started successfully in TDX mode",
-            failure_default_msg="Failed to start VM in TDX mode",
-        )
-        if returncode:
-            return
-    else:
-        log.error(f"Unsupported hardware type: {hardware_type}")
-        return
+            log.info(f"VM started successfully in TDX mode for step {step_name}")
 
     # ensure the VM has the cmdline file written
     kernel_cmdline_path = os.path.join(tempfile.gettempdir(), "cmdline.txt")
@@ -440,8 +387,9 @@ async def deploy_vm(
     if out[1] == 0:
         log.info(f"Echo command executed successfully inside VM {step_name}")
     else:
-        log.error(f"Failed to write cmdline inside VM {step_name}: {out[0]}")
-        return
+        raise RemoteOperationError(
+            f"Failed to write cmdline inside VM {step_name}: {out[0]}"
+        )
 
     # poll to check VM is ready (disks mounted and unlocked)
     log.info(f"Waiting for VM {step_name} disks to be unlocked and mounted")
@@ -466,20 +414,18 @@ async def deploy_vm(
                 )
                 break
             elif "ERROR" in output:
-                log.error(
+                raise RemoteOperationError(
                     f"Error found in unlock_disks log inside VM {step_name}\n: {output}"
                 )
-                return
             else:
                 log.info(
                     f"Disk unlock not yet complete inside VM {step_name}, retrying in 1 seconds"
                 )
                 await asyncio.sleep(1)
     if not disk_unlock_complete:
-        log.error(
+        raise RemoteOperationError(
             f"After {numbers_of_reads} reads the VM did not unlock disks. Output of the log of the disks:\n{output}"
         )
-        return
 
     # Save runtime configuration
     log.info("Saving runtime in the configuration file")
@@ -548,8 +494,6 @@ async def find_free_cid(config: Config) -> int:
     result, returncode = await run_ssh(
         ssh_qemu_command,
         logger=None,
-        success_msg="Successfully fetched used CIDs",
-        failure_default_msg="Failed to fetch used CIDs",
     )
     if returncode:
         return 0
