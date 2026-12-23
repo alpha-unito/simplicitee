@@ -32,9 +32,6 @@ async def create_process(
     # load the configuration file
     cfg = load_step_config(step_name)
 
-    ssh_config_path = cfg.remote_config.ssh_config_path
-    remote_host = cfg.remote_config.ssh_hostname
-
     # allow callers to override the target VM user/ip (used when runtime hasn't
     # been persisted yet or when caller wants to explicitly target a given IP)
     target_user_ip: tuple[str | None, str | None] = (
@@ -43,8 +40,8 @@ async def create_process(
 
     # create the SSH command
     ssh_cmd = create_ssh_command(
-        ssh_config_path,
-        remote_host,
+        cfg.remote_config.ssh_config_path,
+        cfg.remote_config.ssh_hostname,
         command,
         target_user_ip,
         test=test,
@@ -85,20 +82,17 @@ async def execute_on_vm(
             log.info(f"Executing command {command}(attempt {attempt}/{MAX_ATTEMPTS})")
             process = await proc_coro
             stdout, stderr = await process.communicate()
-            # decode returncode — pass the remote `command` (not the internal ssh wrapper)
-            returncode = decode_ssh_returncode(command, process.returncode)
-            out = decode_output(
-                stdout,
-                stderr,
-                returncode,
+            result, returncode = decode_output(
+                stdout=stdout,
+                stderr=stderr,
+                returncode=decode_ssh_returncode(command, process.returncode),
                 logger=None,
-                success_msg="Command executed successfully",
-                failure_default_msg="Unknown error during command execution.",
                 decode_errs=decode_errs,
             )
-            if out[1] == 0:
-                if out[0]:
-                    log.info(out[0])
+            if returncode == 0:
+                log.info(f"Command {command} executed successfully in VM {step_name}")
+                if result:
+                    log.info(result)
                     if quiet:
                         log.setLevel(previous_level)
             else:
@@ -109,10 +103,11 @@ async def execute_on_vm(
                     await asyncio.sleep(delay)
                     delay = delay + delay / 2
                     continue
-            return out
+            return result, returncode
         except (TimeoutError, OSError, ValueError) as e:
             log.error(
-                f"Exception during command execution {command} in VM {step_name} (attempt {attempt}/{MAX_ATTEMPTS}): {e}"
+                f"Exception during command execution {command} in VM "
+                f"{step_name} (attempt {attempt}/{MAX_ATTEMPTS}): {e}"
             )
             await asyncio.sleep(delay)
     return "", 1

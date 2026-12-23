@@ -7,6 +7,8 @@ from logging import Logger
 
 from simplicitee import STEE_ENC_IMAGE_NAME, STEE_IMAGE_NAME, STEE_INTEG_IMAGE_NAME
 from simplicitee.utils import get_logger
+from simplicitee.utils.configuration_file import Config
+from simplicitee.utils.exception import RemoteOperationError
 
 log = get_logger("simplicitee", level=logging.INFO)
 
@@ -176,8 +178,6 @@ async def run_ssh(
     ssh_command: Sequence[str],
     *,
     logger: Logger | None = None,
-    success_msg: str | None = None,
-    failure_default_msg: str | None = None,
     decode_errs: bool = True,
 ) -> tuple[str, int]:
     """
@@ -190,8 +190,6 @@ async def run_ssh(
         stderr,
         returncode,
         logger=logger,
-        success_msg=success_msg,
-        failure_default_msg=failure_default_msg,
         decode_errs=decode_errs,
     )
 
@@ -211,6 +209,18 @@ async def remote_file_exists(
     return returncode == 0
 
 
+async def ensure_remote_file_exists(
+    cfg: Config, remote_path: str, description: str
+) -> None:
+    """Check a file exists remotely on the step host, raising if it does not."""
+    if not await remote_file_exists(
+        cfg.remote_config.ssh_config_path,
+        cfg.remote_config.ssh_hostname,
+        remote_path,
+    ):
+        raise RemoteOperationError(f"{description} not found remotely ({remote_path})")
+
+
 async def run_remote_copy(
     local_path: str,
     remote_path: str,
@@ -222,8 +232,6 @@ async def run_remote_copy(
     test: bool = False,
     fetch: bool = False,
     logger: Logger | None = None,
-    success_msg: str | None = None,
-    failure_default_msg: str | None = None,
 ) -> tuple[str, int]:
     """Copy a file or directory to/from a remote host."""
     copy_command = create_copy_remote_command(
@@ -236,12 +244,7 @@ async def run_remote_copy(
         test=test,
         fetch=fetch,
     )
-    return await run_ssh(
-        copy_command,
-        logger=logger,
-        success_msg=success_msg,
-        failure_default_msg=failure_default_msg,
-    )
+    return await run_ssh(copy_command, logger=logger)
 
 
 async def execute_command(
@@ -278,19 +281,14 @@ def decode_output(
     stderr: bytes | None,
     returncode: int,
     logger: Logger | None = None,
-    success_msg: str | None = None,
-    failure_default_msg: str | None = None,
     decode_errs: bool = True,
 ) -> tuple[str, int]:
     """
     Decode stdout/stderr bytes into a human-friendly string and pair with exit code."""
     if returncode == 0:
         decoded = stdout.decode() if stdout else ""
-        if logger is not None:
-            if decoded:
-                logger.info(decoded)
-            if success_msg:
-                logger.info(success_msg)
+        if logger is not None and decoded:
+            logger.info(decoded)
         return decoded, 0
     else:
         if decode_errs:
@@ -299,11 +297,8 @@ def decode_output(
             combined = f"STDOUT: {out_msg}\nSTDERR: {err_msg}"
         else:
             combined = ""
-        if logger is not None:
-            if combined:
-                logger.error(combined)
-            if failure_default_msg:
-                logger.error(failure_default_msg)
+        if logger is not None and combined:
+            logger.error(combined)
         return combined, returncode
 
 

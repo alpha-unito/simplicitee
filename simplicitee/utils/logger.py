@@ -43,15 +43,3 @@ def get_logger(name: str = "simplicitee", level: int | None = None) -> Logger:
     logger.setLevel(level)
     _ensure_handler(logger, level)
     return logger
-
-
-def set_log_level(level: int) -> None:
-    """Set the logging level for the simplicitee root logger and all
-    currently configured simplicitee loggers.
-    """
-    root = logging.getLogger("simplicitee")
-    root.setLevel(level)
-    for name, logger in logging.root.manager.loggerDict.items():
-        if isinstance(logger, logging.Logger) and name.startswith("simplicitee"):
-            logger.setLevel(level)
-            _ensure_handler(logger, level)

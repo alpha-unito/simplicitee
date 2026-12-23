@@ -1,5 +1,6 @@
 import logging
 import os
+import subprocess
 
 from simplicitee.utils import get_logger, paths
 from simplicitee.utils.configuration_file import (
@@ -7,6 +8,7 @@ from simplicitee.utils.configuration_file import (
     load_step_config,
     reset_runtime_config,
 )
+from simplicitee.utils.exception import RemoteOperationError, ValidationError
 from simplicitee.utils.ssh import (
     create_ssh_command,
     execute_local_command,
@@ -20,9 +22,9 @@ async def replicate(
     step_name: str, nreplicas: int, local: bool = False, remote: bool = False
 ) -> None:
     if not local and not remote:
-        log.error("Please specify either --local or --remote for replication.")
-        return
-
+        raise ValidationError(
+            "Please specify either --local or --remote for replication."
+        )
     step_folder_path = paths.get_step_folder(step_name)
 
     # load the configuration file
@@ -54,11 +56,12 @@ async def replicate(
             _, returncode = await run_ssh(
                 ssh_qemu_command,
                 logger=log,
-                success_msg=f"Step copied {step_name}_{i+1}",
-                failure_default_msg=f"Failed to copy step {step_name} on remote host {remote_host}",
             )
             if returncode:
-                return
+                raise RemoteOperationError(
+                    f"Failed to copy step {step_name} on remote host {remote_host}"
+                )
+            log.info(f"Step {step_name}_{i+1} copied on remote host {remote_host}")
 
             # Replicate locally as well
             log.info(
@@ -74,7 +77,12 @@ async def replicate(
                 f"{step_folder_path}/",
                 replica_local_dest,
             ]
-            execute_local_command(replica_command_local, logger=log)
+            try:
+                execute_local_command(replica_command_local, logger=log)
+            except subprocess.CalledProcessError as e:
+                raise RemoteOperationError(
+                    f"Failed to replicate step {step_name}_{i+1} locally: {e}"
+                ) from e
 
             # Clean runtime in the configuration file of the replica
             replica_conf_file_path = paths.get_step_config_file(f"{step_name}_{i+1}")

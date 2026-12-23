@@ -15,6 +15,7 @@ from simplicitee import (
 )
 from simplicitee.utils import get_logger, paths
 from simplicitee.utils.configuration_file import ConfigManager
+from simplicitee.utils.exception import LocalFileError, SimpliciTEEError
 from simplicitee.utils.images import (
     ImageCleanup,
     attach_nbd,
@@ -83,7 +84,7 @@ def write_root_file(
             os.remove(tmp_path)
 
 
-def encrypt_image(step_name: str, integrity: bool = False) -> int | None:
+def encrypt_image(step_name: str, integrity: bool = False) -> None:
     """
     Encrypt a VM image using LUKS full-disk encryption.
 
@@ -103,8 +104,7 @@ def encrypt_image(step_name: str, integrity: bool = False) -> int | None:
     log.info("Getting the hardware type from the configuration")
     config_file_path = paths.get_step_config_file(step_name)
     if not os.path.exists(config_file_path):
-        log.error(f"Configuration file does not exist: {config_file_path}")
-        return None
+        raise LocalFileError(f"Configuration file does not exist: {config_file_path}")
 
     mgr = ConfigManager(config_file_path)
     cfg = mgr.load()
@@ -136,8 +136,7 @@ def encrypt_image(step_name: str, integrity: bool = False) -> int | None:
 
     # Verify source image exists
     if not os.path.exists(SRC_IMG):
-        log.error(f"Source image not found: {SRC_IMG}")
-        return 1
+        raise LocalFileError(f"Source image not found: {SRC_IMG}")
 
     log.info(f"Starting encryption of {SRC_IMG}")
 
@@ -211,7 +210,7 @@ def encrypt_image(step_name: str, integrity: bool = False) -> int | None:
                 break
 
         if not SRC_ROOT:
-            raise RuntimeError("Could not find source root partition")
+            raise SimpliciTEEError("Could not find source root partition")
 
         log.info(f"Source root partition: {SRC_ROOT}")
         if SRC_ESP:
@@ -288,21 +287,9 @@ def encrypt_image(step_name: str, integrity: bool = False) -> int | None:
         aa_path = f"{SRC_MNT}/usr/local/bin/attestation-agent"
         cdh_path = f"{SRC_MNT}/usr/local/bin/confidential-data-hub"
         if not (os.path.exists(aa_path) and os.path.exists(cdh_path)):
-            raise RuntimeError(
+            raise LocalFileError(
                 "Attestation Agent or Confidential Data Hub not found in source image"
             )
-
-        # Detect kernel version
-        modules_dir = f"{SRC_MNT}/lib/modules"
-        if os.path.exists(modules_dir):
-            kernel_versions = sorted(os.listdir(modules_dir))
-            if kernel_versions:
-                KVER_SRC = kernel_versions[-1]
-                log.info(f"Detected kernel version: {KVER_SRC}")
-            else:
-                raise RuntimeError("Could not detect kernel version in source image")
-        else:
-            raise RuntimeError("No kernel modules found in source image")
 
         # ========== Step 2: Create destination encrypted image ==========
         log.info("[2/8] Create destination encrypted qcow2 (ESP + LUKS root)")
@@ -656,4 +643,3 @@ echo "$KVER" > /kernel.version
             cfg = mgr.update("vm.luksUUID", LUUID)
 
     log.info("Cleanup completed successfully")
-    return None

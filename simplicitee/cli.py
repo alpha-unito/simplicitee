@@ -30,6 +30,17 @@ from simplicitee.commands.runtime.start import deploy_vm as deploy_vm_command
 from simplicitee.commands.runtime.status import status as status_command
 from simplicitee.commands.runtime.stop import teardown_vm as teardown_vm_command
 from simplicitee.utils.configuration_file import HardwareType
+from simplicitee.utils.exception import SimpliciTEEError
+
+
+class SimpliciTEECLI(click.Group):
+    """Click group that converts operation errors into clean Click exceptions."""
+
+    def invoke(self, ctx: click.Context) -> object:
+        try:
+            return super().invoke(ctx)
+        except SimpliciTEEError as e:
+            raise click.ClickException(str(e)) from e
 
 
 def parse_key_value(
@@ -45,7 +56,7 @@ def parse_key_value(
     return extra
 
 
-@click.group()
+@click.group(cls=SimpliciTEECLI)
 def stee() -> None:
     pass
 
@@ -361,7 +372,7 @@ def execute_on_vm(
 @click.argument("step_name", required=True)
 def attach_vm(step_name: str) -> None:
     """Attach the local terminal to the VM via SSH (interactive session)."""
-    sys.exit(asyncio.run(attach_command(step_name)))
+    asyncio.run(attach_command(step_name))
 
 
 @stee.command(name="copy")
@@ -385,7 +396,7 @@ def copy(
     remote_file: str,
     tool: str = "scp",
     fetch: bool = False,
-) -> tuple[str, int]:
+) -> None:
     """
     Copy a file or folder from local to remote step VM using `scp` or `rsync`.
 
@@ -394,17 +405,18 @@ def copy(
     - `remote_file`: destination path on remote VM
     - `tool`: either 'scp' (default) or 'rsync'
 
-    Returns a tuple `(stdout, returncode)` on success, raises on fatal errors.
+    Prints the copy command's stdout on success, raises on fatal errors.
     """
-    return asyncio.run(
+    if stdout := asyncio.run(
         copy_command(step_name, local_file, remote_file, tool=tool, fetch=fetch)
-    )
+    ):
+        print(stdout)
 
 
 @stee.command(name="inspect")
 @click.argument("step_name", required=True)
 @click.option("--quiet", default=True, is_flag=True, help="Run in quiet mode.")
-def inspect_vm(step_name: str, quiet: bool = True) -> VMInfo | tuple[str, int]:
+def inspect_vm(step_name: str, quiet: bool = True) -> VMInfo:
     """Inspect the VM and return its configuration."""
     return asyncio.run(inspect_vm_command(step_name, quiet=quiet))
 

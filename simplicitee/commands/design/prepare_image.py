@@ -10,6 +10,7 @@ from shutil import copy2
 from simplicitee import STEE_IMAGE_NAME
 from simplicitee.utils import get_logger, paths
 from simplicitee.utils.configuration_file import ConfigManager
+from simplicitee.utils.exception import LocalFileError, ValidationError
 
 log = get_logger("simplicitee", level=logging.INFO)
 
@@ -161,18 +162,13 @@ def prepare_image(
 
     # Check if image exists
     if not os.path.exists(image):
-        log.error(f"Image file not found at {image}")
-        return
+        raise LocalFileError(f"Image file not found at {image}")
 
     # Check if ncpu and memory are valid parameters to pass to qemu
-    try:
-        ncpu_int = int(ncpu)
-        memory_int = int(memory)
-        if ncpu_int <= 0 or memory_int <= 0:
-            raise ValueError
-    except ValueError:
-        log.error("Invalid ncpu or memory value. They must be positive integers.")
-        return
+    if ncpu <= 0 or memory <= 0:
+        raise ValidationError(
+            "Invalid ncpu or memory value. They must be positive integers."
+        )
 
     # Support multiple ssh_key values (tuple/list) or a single string
     ssh_key_paths: list[str] = [ssh_key] if isinstance(ssh_key, str) else list(ssh_key)
@@ -180,16 +176,16 @@ def prepare_image(
     for key_path in ssh_key_paths:
         expanded = os.path.expanduser(key_path)
         if not os.path.exists(expanded):
-            log.error(f"SSH key file not found at {expanded}")
-            return
+            raise LocalFileError(f"SSH key file not found at {expanded}")
         with open(expanded) as f:
             key_val = f.read().strip()
             if key_val:
                 ssh_keys.append(key_val)
 
     if not ssh_keys:
-        log.error("No valid SSH key content found in provided ssh_key path(s)")
-        return
+        raise ValidationError(
+            "No valid SSH key content found in provided ssh_key path(s)"
+        )
     # Join multiple keys so they align with the template's list entry
     ssh_key_value = "\n      - ".join(ssh_keys)
 

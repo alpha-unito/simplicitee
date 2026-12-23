@@ -61,8 +61,6 @@ async def status(sn: str | None = None, check_remote: bool = False) -> None:
             result, returncode = await run_ssh(
                 ssh_command,
                 logger=None,
-                success_msg="VM process found",
-                failure_default_msg="Failed to find VM process",
             )
             pid_found = bool(returncode == 0 and result.strip())
 

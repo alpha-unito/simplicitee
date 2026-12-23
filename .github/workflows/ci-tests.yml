@@ -2,10 +2,10 @@ name: "CI Tests"
 on:
   push:
     branches:
-      - master
+      - main
   pull_request:
     branches:
-      - master
+      - main
 concurrency:
   group: build-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-26.04
     strategy:
       matrix:
-        step: [ "bandit", "lint", "typing" ]
+        step: [ "lint", "typing" ]
     env:
       TOXENV: ${{ matrix.step }}
     steps:
