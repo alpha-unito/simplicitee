@@ -83,6 +83,15 @@ async def replicate(
                 raise RemoteOperationError(
                     f"Failed to replicate step {step_name}_{i+1} locally: {e}"
                 ) from e
+            except FileNotFoundError as e:
+                raise RemoteOperationError(
+                    f"Missing local tool required to replicate step {step_name}_{i+1} locally "
+                    f"(is rsync installed?): {e}"
+                ) from e
+            except PermissionError as e:
+                raise RemoteOperationError(
+                    f"Permission denied while replicating step {step_name}_{i+1} locally: {e}"
+                ) from e
 
             # Clean runtime in the configuration file of the replica
             replica_conf_file_path = paths.get_step_config_file(f"{step_name}_{i+1}")

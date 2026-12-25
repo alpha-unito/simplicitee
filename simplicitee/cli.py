@@ -361,7 +361,15 @@ def execute_on_vm(
 ) -> None:
     """Execute a command on the VM."""
     stdout, returncode = asyncio.run(
-        execute_on_vm_command(step_name, command, test=test, quiet=quiet, stdin=stdin)
+        execute_on_vm_command(
+            step_name,
+            command,
+            test=test,
+            quiet=quiet,
+            stdin=stdin,
+            decode_errs=False,
+            max_attempts=1,
+        )
     )
     if stdout:
         print(stdout)
