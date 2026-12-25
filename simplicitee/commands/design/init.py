@@ -53,6 +53,26 @@ def init(
     # if the folder already exists, log an error and return
     if os.path.exists(step_folder_path):
         raise ConfigurationError(f"Folder already exists: {step_folder_path}")
+
+    # Validate hardware-specific options before creating any folder or file
+    hardware_opts = hardware_opts or {}
+    match hardware_type:
+        case "snp":
+            if not hardware_opts.get("cpu_family"):
+                raise ValidationError(
+                    "For SNP hardware type, 'cpu_family' must be provided in hardware_opts."
+                )
+        case "tdx":
+            if "cid" not in hardware_opts:
+                hardware_opts["cid"] = 0
+        case "nocc":
+            pass
+        case _:
+            raise ValidationError(
+                f"Unsupported hardware type: {hardware_type!r}. "
+                "Expected one of 'nocc', 'snp', or 'tdx'."
+            )
+
     os.makedirs(step_folder_path, exist_ok=True)
 
     # Define the file name as 'conf.toml' inside the timestamp folder
@@ -92,20 +112,7 @@ def init(
             }
         )
         # Always pass hardware_opts to set_hardware_type
-        hardware_opts = hardware_opts or {}
         mgr.set_hardware_type(hardware_type, **hardware_opts)
-
-        # validate/complete hardware-specific options and copy the base artifacts
-        images_folder = paths.get_images_folder(hardware_type)
-        match hardware_type:
-            case "snp":
-                if not hardware_opts.get("cpu_family"):
-                    raise ValidationError(
-                        "For SNP hardware type, 'cpu_family' must be provided in hardware_opts."
-                    )
-            case "tdx":
-                if "cid" not in hardware_opts:
-                    hardware_opts["cid"] = 0
 
         # copy image, OVMF, kernel, and initrd into the step folder
         log.info(f"Copying {hardware_type} base artifacts to {step_folder_path}")
@@ -115,7 +122,10 @@ def init(
             STEE_DIRECT_KERNEL,
             STEE_DIRECT_INITRD,
         ):
-            copy2(os.path.join(images_folder, artifact), step_folder_path)
+            copy2(
+                os.path.join(paths.get_images_folder(hardware_type), artifact),
+                step_folder_path,
+            )
 
         # copy cloud-init template files to the step folder
         log.info(f"Copying cloud-init template files to {step_folder_path}")
@@ -129,7 +139,7 @@ def init(
             copy2(project_meta_data, step_folder_path)
 
         log.info(f"Configuration initialized in {file_path}")
-    except OSError as e:
+    except (OSError, ValidationError, ValueError) as e:
         log.error(f"Error initializing the step, cleaning the step folder: {e}")
         if os.path.exists(step_folder_path):
             rmtree(step_folder_path)
