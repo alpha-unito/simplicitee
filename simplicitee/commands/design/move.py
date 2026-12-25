@@ -66,6 +66,11 @@ async def move(
             "At least one of plain_image, enc_image, integ_image, or disks must be moved."
         )
 
+    if (copy_tool or "scp").lower() not in {"scp", "rsync"}:
+        raise ValidationError(
+            f"Unsupported copy tool: {copy_tool}. Supported: scp, rsync"
+        )
+
     step_folder_path = paths.get_step_folder(step_name)
 
     # load the configuration file

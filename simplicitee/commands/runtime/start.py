@@ -397,34 +397,39 @@ async def deploy_vm(
     disk_unlock_complete = False
     check_cmd = ["cat", "/run/unlock_disks.log"]
     for _ in range(numbers_of_reads):
-        out = await execute_on_vm(
+        result, returncode = await execute_on_vm(
             step_name,
             check_cmd,
             test=True,
             quiet=False,
             stdin=False,
             vm_user_ip=(cfg.vm.username, ip_address),
+            max_attempts=1,
+            decode_errs=False,
         )
-        if out[1] == 0:
-            output = out[0]
-            if "FINISHED" in output:
+        if returncode == 0:
+            if "FINISHED" in result:
                 disk_unlock_complete = True
                 log.info(
                     f"VM {step_name} disks unlocked and mounted (FINISHED detected)"
                 )
                 break
-            elif "ERROR" in output:
+            elif "ERROR" in result:
                 raise RemoteOperationError(
-                    f"Error found in unlock_disks log inside VM {step_name}\n: {output}"
+                    f"Error found in unlock_disks log inside VM {step_name}\n: {result}"
                 )
             else:
                 log.info(
                     f"Disk unlock not yet complete inside VM {step_name}, retrying in 1 seconds"
                 )
-                await asyncio.sleep(1)
+        else:
+            log.info(
+                f"Unlock log not readable yet inside VM {step_name}, retrying in 1 seconds"
+            )
+        await asyncio.sleep(1)
     if not disk_unlock_complete:
         raise RemoteOperationError(
-            f"After {numbers_of_reads} reads the VM did not unlock disks. Output of the log of the disks:\n{output}"
+            f"After {numbers_of_reads} reads the VM did not unlock disks."
         )
 
     # Save runtime configuration
@@ -496,7 +501,9 @@ async def find_free_cid(config: Config) -> int:
         logger=None,
     )
     if returncode:
-        return 0
+        raise RemoteOperationError(
+            f"Failed to query vhost-vsock CIDs on remote host {remote_host}"
+        )
     # in result we have the used CIDs, one per line
     used_cids = set()
     for line in result.splitlines():

@@ -1,17 +1,16 @@
 from __future__ import annotations
 
 import asyncio
-import io
 import logging
 import shlex
 from collections.abc import MutableMapping, MutableSequence
 from contextlib import AbstractAsyncContextManager
 from importlib.resources import files
-from typing import cast
 
 from streamflow.core import utils
 from streamflow.core.data import StreamWrapper
 from streamflow.core.deployment import ExecutionLocation
+from streamflow.core.exception import WorkflowExecutionException
 from streamflow.core.scheduling import AvailableLocation, Hardware, Storage
 from streamflow.deployment.connector.base import BaseConnector
 from streamflow.deployment.stream import (
@@ -20,9 +19,15 @@ from streamflow.deployment.stream import (
 )
 from streamflow.log_handler import logger
 
-from simplicitee.commands.runtime.exec import create_process, execute_on_vm
+from simplicitee.commands.runtime.exec import (
+    MAX_ATTEMPTS,
+    MAX_DELAY_SECONDS,
+    create_process,
+    execute_on_vm,
+)
 from simplicitee.commands.runtime.inspect import inspect_vm
 from simplicitee.commands.runtime.start import deploy_vm
+from simplicitee.utils.exception import RemoteOperationError
 
 
 class SimpliciTEEConnector(BaseConnector):
@@ -151,37 +156,34 @@ class SimpliciTEEConnector(BaseConnector):
         command = utils.encode_command(command, "sh")
 
         attempt = 0
-        max_attempts = 1000
+        max_attempts = MAX_ATTEMPTS
         delay = 4
         while attempt < max_attempts:
             attempt += 1
             try:
                 if isinstance(command, list):
                     command = shlex.join(command)
-                decoded, return_code = await execute_on_vm(
+                decoded, returncode = await execute_on_vm(
                     step_name=self.step_name,
                     command=["sh", "-c", f"'{command}'"],
                     test=True,
                     quiet=False,
                     stdin=False,
                     decode_errs=False,
+                    max_attempts=1,
                 )
-                if return_code > 1:
-                    logger.warning(
-                        f"Waiting {delay} seconds for retry {command} in VM {self.step_name} with error code {return_code}"
-                    )
-                    await asyncio.sleep(delay)
-                    delay = delay + delay / 2
-                else:
-                    if capture_output:
-                        return cast(io.StringIO, decoded), return_code
-                    else:
-                        return None
-            except (OSError, ValueError) as e:
-                logger.error(
-                    f"Exception during command execution {command} in VM {self.step_name} (attempt {attempt}/{max_attempts}): {e}"
+                if returncode == 0:
+                    return (decoded, returncode) if capture_output else None
+                logger.warning(
+                    f"Waiting {delay} seconds for retry {command} in VM {self.step_name} with error code {returncode}"
                 )
                 await asyncio.sleep(delay)
+                delay = min(delay + delay / 2, MAX_DELAY_SECONDS)
+            except RemoteOperationError as e:
+                raise WorkflowExecutionException(str(e)) from e
+        raise WorkflowExecutionException(
+            f"Command {command} failed after {max_attempts} attempts in VM {self.step_name}"
+        )
 
     async def undeploy(self, external: bool) -> None:
         if not external:
