@@ -41,10 +41,17 @@ async def teardown_vm(step_name: str, force: bool = False) -> None:
             ssh_qemu_command,
             logger=log,
         )
-        if returncode:
-            log.info("Updating configuration file to clean the runtime status")
+        if returncode == 1:
+            # pgrep exits 1 when no process matches: the VM is already absent
+            log.info("No VM process found; cleaning runtime status")
             reset_runtime_config(mgr, hardware_type)
             return
+        if returncode != 0:
+            # Exit codes other than 0/1 indicate an SSH or command failure
+            raise RemoteOperationError(
+                f"Failed to inspect the VM process on the remote host "
+                f"(pgrep exited {returncode}):\n{result}"
+            )
 
         log.info("VM process found")
         pid = result.strip()
@@ -62,11 +69,18 @@ async def teardown_vm(step_name: str, force: bool = False) -> None:
             raise RemoteOperationError("Failed to kill the VM process.")
         log.info("VM process killed")
     else:
-        result, returncode = await execute_on_vm(
-            step_name, ["sudo", "shutdown", "-h", "now"], test=True
+        _, returncode = await execute_on_vm(
+            step_name,
+            ["sudo", "shutdown", "-h", "now"],
+            test=True,
+            max_attempts=1,
+            decode_errs=False,
         )
-        if returncode != 0:
-            raise RemoteOperationError(f"Failed to stop the VM: {result}")
+        if returncode not in (0, 255):
+            # Exit 255 occurs when the host powers off mid-shutdown.
+            raise RemoteOperationError(
+                f"Failed to stop the VM (shutdown exited {returncode})"
+            )
         log.info("Verifying that the VM is stopped")
         cmd = find_vm_process_cmd(
             step_name,
@@ -78,11 +92,16 @@ async def teardown_vm(step_name: str, force: bool = False) -> None:
         )
         result, returncode = await run_ssh(
             ssh_qemu_command,
-            logger=None,
+            logger=log,
         )
         if returncode == 0:
             raise RemoteOperationError(
                 "VM is still running after shutdown command. Consider using --force option."
+            )
+        if returncode != 1:
+            raise RemoteOperationError(
+                f"Failed to verify the VM is stopped "
+                f"(pgrep exited {returncode}):\n{result}"
             )
         log.info("VM stopped successfully")
 

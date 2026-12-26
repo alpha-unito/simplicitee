@@ -32,15 +32,14 @@ async def clean(step_name: str, local: bool = False, remote: bool = False) -> No
         cfg = load_step_config(step_name)
         remote_step_folder = os.path.join(cfg.remote_config.remote_home, step_name)
         log.info(f"Removing remote step folder: {remote_step_folder}")
-        ssh_command = create_ssh_command(
-            cfg.remote_config.ssh_config_path,
-            cfg.remote_config.ssh_hostname,
-            ["rm", "-rf", remote_step_folder],
-            (None, None),
-            test=True,
-        )
         _, returncode = await run_ssh(
-            ssh_command,
+            create_ssh_command(
+                cfg.remote_config.ssh_config_path,
+                cfg.remote_config.ssh_hostname,
+                ["rm", "-rf", remote_step_folder],
+                (None, None),
+                test=True,
+            ),
             logger=log,
         )
         if returncode:
