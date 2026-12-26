@@ -184,11 +184,10 @@ async def run_ssh(
     Run an remote command via SSH."""
     process = await execute_command(ssh_command, stdin=False)
     stdout, stderr = await process.communicate()
-    returncode = decode_ssh_returncode(ssh_command, process.returncode)
     return decode_output(
         stdout,
         stderr,
-        returncode,
+        process.returncode,
         logger=logger,
         decode_errs=decode_errs,
     )
@@ -267,38 +266,31 @@ async def execute_command(
         )
 
 
-def decode_ssh_returncode(ssh_command: Sequence[str], returncode: int | None) -> int:
-    """Normalize SSH return codes to more intuitive exit codes."""
-    return (
-        0
-        if ssh_command[:2] == ["sudo", "shutdown"] and returncode == 255
-        else returncode or 0
-    )
-
-
 def decode_output(
     stdout: bytes | None,
     stderr: bytes | None,
-    returncode: int,
+    returncode: int | None,
     logger: Logger | None = None,
     decode_errs: bool = True,
 ) -> tuple[str, int]:
     """
     Decode stdout/stderr bytes into a human-friendly string and pair with exit code."""
-    if returncode == 0:
+    if (returncode := 0 if returncode is None else returncode) == 0:
         decoded = stdout.decode() if stdout else ""
         if logger is not None and decoded:
             logger.info(decoded)
         return decoded, 0
     else:
+        combined = ""
         if decode_errs:
-            out_msg = stdout.decode() if stdout else ""
-            err_msg = stderr.decode() if stderr else ""
-            combined = f"STDOUT: {out_msg}\nSTDERR: {err_msg}"
-        else:
-            combined = ""
-        if logger is not None and combined:
-            logger.error(combined)
+            if out_msg := stdout.decode() if stdout else "":
+                combined += f"STDOUT: {out_msg}"
+            if err_msg := stderr.decode() if stderr else "":
+                if combined:
+                    combined += "\n"
+                combined += f"STDERR: {err_msg}"
+            if logger is not None and combined:
+                logger.error(combined)
         return combined, returncode
 
 

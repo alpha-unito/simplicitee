@@ -8,7 +8,6 @@ from simplicitee.utils.exception import RemoteOperationError
 from simplicitee.utils.ssh import (
     create_ssh_command,
     decode_output,
-    decode_ssh_returncode,
     execute_command,
 )
 
@@ -100,7 +99,7 @@ async def execute_on_vm(
                 result, returncode = decode_output(
                     stdout=stdout,
                     stderr=stderr,
-                    returncode=decode_ssh_returncode(command, process.returncode),
+                    returncode=process.returncode,
                     logger=None,
                     decode_errs=decode_errs,
                 )
