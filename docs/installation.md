@@ -26,10 +26,12 @@ uv run stee --help
 ```
 
 The `encrypt-image` and `prepare-data` commands operate on block devices,
-LUKS volumes, and mount points. Run them explicitly with root privileges, for
-example:
+LUKS volumes, and mount points, and `replicate` copies step folders while
+preserving root-owned permissions. Run them explicitly with root privileges,
+for example:
 
 ```bash
 sudo stee encrypt-image ...
 sudo stee prepare-data ...
+sudo stee replicate ...
 ```

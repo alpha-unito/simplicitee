@@ -266,25 +266,17 @@ def move(
 @click.option(
     "--nreplicas", required=True, type=int, help="Number of replicas to create."
 )
-@click.option(
-    "--local",
-    default=False,
-    is_flag=True,
-    help="Whether to replicate the step locally.",
-)
-@click.option(
-    "--remote",
-    default=False,
-    is_flag=True,
-    help="Whether to replicate the step on the remote host.",
-)
-def replicate(
-    step_name: str, nreplicas: int, local: bool = False, remote: bool = False
-) -> None:
+def replicate(step_name: str, nreplicas: int) -> None:
     """Replicate the VM image on the remote machine."""
-    asyncio.run(
-        replicate_command(step_name, nreplicas=nreplicas, local=local, remote=remote)
-    )
+    try:
+        asyncio.run(replicate_command(step_name, nreplicas=nreplicas))
+    except (subprocess.CalledProcessError, PermissionError, OSError) as e:
+        raise click.ClickException(
+            f"{e}\n"
+            "This command requires root privileges. "
+            f"Re-run it with: `sudo stee replicate --step_name {step_name} "
+            f"--nreplicas {nreplicas}`"
+        )
 
 
 @stee.command(name="start")
