@@ -12,7 +12,7 @@ class ConfigurationError(SimpliciTEEError):
 
 
 class LocalFileError(SimpliciTEEError):
-    """Raised when a required local file or artifact does not exist."""
+    """Raised when a local file or artifact cannot be accessed or modified."""
 
 
 class RemoteOperationError(SimpliciTEEError):

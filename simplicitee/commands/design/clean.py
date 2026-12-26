@@ -4,7 +4,11 @@ import shutil
 
 from simplicitee.utils import get_logger, paths
 from simplicitee.utils.configuration_file import load_step_config
-from simplicitee.utils.exception import RemoteOperationError, ValidationError
+from simplicitee.utils.exception import (
+    LocalFileError,
+    RemoteOperationError,
+    ValidationError,
+)
 from simplicitee.utils.ssh import (
     create_ssh_command,
     run_ssh,
@@ -51,5 +55,16 @@ async def clean(step_name: str, local: bool = False, remote: bool = False) -> No
 
     if local:
         local_step_folder = paths.get_step_folder(step_name)
-        log.info(f"Removing local step folder: {local_step_folder}")
-        shutil.rmtree(local_step_folder, ignore_errors=True)
+        if not os.path.exists(local_step_folder):
+            log.info(
+                f"Local step folder {local_step_folder} does not exist; nothing to remove."
+            )
+        else:
+            try:
+                log.info(f"Removing local step folder: {local_step_folder}")
+                shutil.rmtree(local_step_folder)
+                log.info(f"Local step folder {local_step_folder} removed successfully.")
+            except OSError as e:
+                raise LocalFileError(
+                    f"Failed to remove local step folder {local_step_folder}: {e}"
+                ) from e
