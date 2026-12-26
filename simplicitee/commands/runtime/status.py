@@ -4,11 +4,8 @@ from dataclasses import dataclass
 
 from simplicitee.utils import get_logger, paths
 from simplicitee.utils.configuration_file import ConfigManager, Runtime
-from simplicitee.utils.ssh import (
-    create_ssh_command,
-    find_vm_process_cmd,
-    run_ssh,
-)
+from simplicitee.utils.exception import RemoteOperationError
+from simplicitee.utils.ssh import get_vm_process_id
 
 log = get_logger("simplicitee", level=logging.INFO)
 
@@ -46,36 +43,26 @@ async def status(sn: str | None = None, check_remote: bool = False) -> None:
 
         # If remote check requested, try to find a running VM process on the remote host
         if check_remote:
-            pid_found = None
             log.info(f"Checking remote status for step: {step_name}")
             ssh_config_path = cfg.remote_config.ssh_config_path
             remote_host = cfg.remote_config.ssh_hostname
-            cmd = find_vm_process_cmd(
-                step_name,
-                cfg.remote_config.remote_home,
-                cfg.remote_config.remote_hypervisor,
-            )
-            ssh_command = create_ssh_command(
-                ssh_config_path, remote_host, cmd.split(" "), (None, None), test=True
-            )
-            result, returncode = await run_ssh(
-                ssh_command,
-                logger=None,
-            )
-            pid_found = bool(returncode == 0 and result.strip())
-
-            # if locally considered not running
-            if runtime.vcpu == 0:
-                if pid_found is True:
-                    status_str = "broken run"
-                else:
-                    status_str = "not running"
-            # if locally considered running
+            try:
+                pid = await get_vm_process_id(
+                    step_name,
+                    cfg.remote_config.remote_home,
+                    cfg.remote_config.remote_hypervisor,
+                    ssh_config_path,
+                    remote_host,
+                    test=True,
+                )
+            except RemoteOperationError as e:
+                log.warning(f"Remote check failed for step {step_name}: {e}")
+                status_str = "unknown"
             else:
-                if pid_found is True:
-                    status_str = "running"
+                if runtime.vcpu == 0:
+                    status_str = "broken run" if pid is not None else "not running"
                 else:
-                    status_str = "broken run"
+                    status_str = "running" if pid is not None else "broken run"
         else:
             if runtime.vcpu != 0:
                 status_str = "running"
