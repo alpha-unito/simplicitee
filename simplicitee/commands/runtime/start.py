@@ -423,7 +423,7 @@ async def deploy_vm(
                     f"Disk unlock not yet complete inside VM {step_name}, retrying in 1 seconds"
                 )
         else:
-            log.info(
+            log.warning(
                 f"Unlock log not readable yet inside VM {step_name}, retrying in 1 seconds"
             )
         await asyncio.sleep(1)
