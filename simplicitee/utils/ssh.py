@@ -184,11 +184,10 @@ async def run_ssh(
     Run an remote command via SSH."""
     process = await execute_command(ssh_command, stdin=False)
     stdout, stderr = await process.communicate()
-    returncode = decode_ssh_returncode(ssh_command, process.returncode)
     return decode_output(
         stdout,
         stderr,
-        returncode,
+        process.returncode,
         logger=logger,
         decode_errs=decode_errs,
     )
@@ -267,38 +266,31 @@ async def execute_command(
         )
 
 
-def decode_ssh_returncode(ssh_command: Sequence[str], returncode: int | None) -> int:
-    """Normalize SSH return codes to more intuitive exit codes."""
-    return (
-        0
-        if ssh_command[:2] == ["sudo", "shutdown"] and returncode == 255
-        else returncode or 0
-    )
-
-
 def decode_output(
     stdout: bytes | None,
     stderr: bytes | None,
-    returncode: int,
+    returncode: int | None,
     logger: Logger | None = None,
     decode_errs: bool = True,
 ) -> tuple[str, int]:
     """
     Decode stdout/stderr bytes into a human-friendly string and pair with exit code."""
-    if returncode == 0:
+    if (returncode := 0 if returncode is None else returncode) == 0:
         decoded = stdout.decode() if stdout else ""
         if logger is not None and decoded:
             logger.info(decoded)
         return decoded, 0
     else:
+        combined = ""
         if decode_errs:
-            out_msg = stdout.decode() if stdout else ""
-            err_msg = stderr.decode() if stderr else ""
-            combined = f"STDOUT: {out_msg}\nSTDERR: {err_msg}"
-        else:
-            combined = ""
-        if logger is not None and combined:
-            logger.error(combined)
+            if out_msg := stdout.decode() if stdout else "":
+                combined += f"STDOUT: {out_msg}"
+            if err_msg := stderr.decode() if stderr else "":
+                if combined:
+                    combined += "\n"
+                combined += f"STDERR: {err_msg}"
+            if logger is not None and combined:
+                logger.error(combined)
         return combined, returncode
 
 
@@ -346,14 +338,39 @@ def execute_local_command(
     return result
 
 
-def find_vm_process_cmd(
-    step_name: str, remote_home: str, remote_hypervisor: str
-) -> str:
-    """Returns command to locate the VM process for a given step."""
-    disk = os.path.join(remote_home, step_name, STEE_IMAGE_NAME)
-    enc_disk = os.path.join(remote_home, step_name, STEE_ENC_IMAGE_NAME)
-    integ_disk = os.path.join(remote_home, step_name, STEE_INTEG_IMAGE_NAME)
-    find_command = f"pgrep -f '^{remote_hypervisor}.*file={disk}'"
-    find_command += f" || pgrep -f '^{remote_hypervisor}.*file={enc_disk}'"
-    find_command += f" || pgrep -f '^{remote_hypervisor}.*file={integ_disk}'"
-    return find_command
+async def get_vm_process_id(
+    step_name: str,
+    remote_home: str,
+    remote_hypervisor: str,
+    ssh_config_path: str,
+    ssh_hostname: str,
+    test: bool = False,
+    logger: Logger | None = None,
+) -> str | None:
+    """Return the PID of the VM process on the remote host, or None if absent."""
+    step_folder = os.path.join(remote_home, step_name)
+    find_command = (
+        f"pgrep -o -f '^{remote_hypervisor}.*file={os.path.join(step_folder, STEE_IMAGE_NAME)}' "
+        f"|| pgrep -o -f '^{remote_hypervisor}.*file={os.path.join(step_folder, STEE_ENC_IMAGE_NAME)}' "
+        f"|| pgrep -o -f '^{remote_hypervisor}.*file={os.path.join(step_folder, STEE_INTEG_IMAGE_NAME)}'"
+    )
+    result, returncode = await run_ssh(
+        create_ssh_command(
+            ssh_config_path,
+            ssh_hostname,
+            find_command.split(" "),
+            (None, None),
+            test=test,
+        ),
+        logger=logger,
+    )
+    if returncode == 1:
+        # pgrep exits 1 when no process matches: the VM is absent.
+        return None
+    if returncode != 0:
+        # Exit codes other than 0/1 indicate an SSH or command failure
+        raise RemoteOperationError(
+            f"Failed to inspect the VM process on the remote host "
+            f"(exit code {returncode}):\n{result}"
+        )
+    return result.strip() or None

@@ -9,7 +9,7 @@ from simplicitee.utils.configuration_file import (
 from simplicitee.utils.exception import RemoteOperationError
 from simplicitee.utils.ssh import (
     create_ssh_command,
-    find_vm_process_cmd,
+    get_vm_process_id,
     run_ssh,
 )
 
@@ -28,26 +28,19 @@ async def teardown_vm(step_name: str, force: bool = False) -> None:
     log.info("Tearing down VM")
     if force:
         log.info("Forcing power off")
-        cmd = find_vm_process_cmd(
+        pid = await get_vm_process_id(
             step_name,
             cfg.remote_config.remote_home,
             cfg.remote_config.remote_hypervisor,
-        )
-        log.info(f"Executing command to find VM process: {cmd}")
-        ssh_qemu_command = create_ssh_command(
-            ssh_config_path, remote_host, cmd.split(" "), (None, None), test=False
-        )
-        result, returncode = await run_ssh(
-            ssh_qemu_command,
+            ssh_config_path,
+            remote_host,
+            test=False,
             logger=log,
         )
-        if returncode:
-            log.info("Updating configuration file to clean the runtime status")
+        if pid is None:
+            log.info("No VM process found; cleaning runtime status")
             reset_runtime_config(mgr, hardware_type)
             return
-
-        log.info("VM process found")
-        pid = result.strip()
         log.info(f"Killing VM process (pid): {pid}")
         kill_cmd = kill_process_cmd(pid)
         ssh_kill_command = create_ssh_command(
@@ -62,25 +55,29 @@ async def teardown_vm(step_name: str, force: bool = False) -> None:
             raise RemoteOperationError("Failed to kill the VM process.")
         log.info("VM process killed")
     else:
-        result, returncode = await execute_on_vm(
-            step_name, ["sudo", "shutdown", "-h", "now"], test=True
+        _, returncode = await execute_on_vm(
+            step_name,
+            ["sudo", "shutdown", "-h", "now"],
+            test=True,
+            max_attempts=1,
+            decode_errs=False,
         )
-        if returncode != 0:
-            raise RemoteOperationError(f"Failed to stop the VM: {result}")
+        if returncode not in (0, 255):
+            # Exit 255 occurs when the host powers off mid-shutdown.
+            raise RemoteOperationError(
+                f"Failed to stop the VM (shutdown exited {returncode})"
+            )
         log.info("Verifying that the VM is stopped")
-        cmd = find_vm_process_cmd(
+        pid = await get_vm_process_id(
             step_name,
             cfg.remote_config.remote_home,
             cfg.remote_config.remote_hypervisor,
+            ssh_config_path,
+            remote_host,
+            test=False,
+            logger=log,
         )
-        ssh_qemu_command = create_ssh_command(
-            ssh_config_path, remote_host, cmd.split(" "), (None, None), test=False
-        )
-        result, returncode = await run_ssh(
-            ssh_qemu_command,
-            logger=None,
-        )
-        if returncode == 0:
+        if pid is not None:
             raise RemoteOperationError(
                 "VM is still running after shutdown command. Consider using --force option."
             )
