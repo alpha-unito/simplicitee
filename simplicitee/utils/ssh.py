@@ -80,100 +80,6 @@ def create_ssh_command(
     return ssh_command
 
 
-def create_copy_remote_command(
-    ssh_config_path: str,
-    ssh_config_host: str,
-    local_path: str,
-    remote_path: str,
-    copy_tool: str = "scp",
-    vm_user_ip: tuple[str | None, str | None] = (None, None),
-    test: bool = False,
-    fetch: bool = False,
-) -> list[str]:
-    """
-    Build a local copy command that transfers `local_path` to `remote_path` on the target
-    machine using either `scp` or `rsync` and reuses the SSH config and jump behavior
-    used by `create_ssh_command()`.
-
-    The returned value is a list of tokens suitable for passing to `execute_command()`
-    (i.e. a program name followed by argument strings).
-
-    Args:
-        ssh_config_path (str): Path to SSH config file to pass to ssh/scp.
-        ssh_config_host (str): Host alias (from SSH config) used as direct target or
-            as the ProxyJump when `vm_user_ip` is provided.
-        local_path (str): Local file or directory to copy.
-        remote_path (str): Destination path on the remote host. When necessary the
-            function will build a user@host:remote_path target.
-        copy_tool (str): Either 'scp' or 'rsync' (case-insensitive).
-        vm_user_ip (tuple): Optional (user, ip) to target a VM via the ssh_config_host
-            as a jump host. If both elements are None the `ssh_config_host` is used
-            directly as the target.
-        test (bool): If True, disable strict host key checking and avoid known_hosts.
-
-    Returns:
-        list: Command tokens for subprocess execution.
-
-    Notes:
-        - If `local_path` exists locally and is a directory, scp will receive -r.
-        - For rsync the -a flag is used which already handles directories.
-    """
-    tool = (copy_tool or "scp").lower()
-
-    # Build target string (user@ip:remote_path) or host:remote_path
-    if vm_user_ip[0] is None or vm_user_ip[1] is None:
-        target_host = f"{ssh_config_host}"
-    else:
-        # when targeting a VM, the ssh_config_host is used as jump
-        target_host = f"{vm_user_ip[0]}@{vm_user_ip[1]}"
-
-    target = f"{target_host}:{remote_path}"
-
-    # Prefer rsync when requested
-    if tool == "rsync":
-        # rsync -azP -e "ssh ..." local target
-        cmd = ["rsync", "-azP"]
-        # Build ssh command string for -e
-        ssh_parts = ["ssh"] + _ssh_connect_opts(ssh_config_path, test)
-        # If using a jump to reach a VM, add the ProxyJump
-        if vm_user_ip[0] is not None and vm_user_ip[1] is not None:
-            ssh_parts.extend(["-o", f"ProxyJump={ssh_config_host}"])
-        # Join ssh parts into a single string for rsync -e
-        cmd.extend(["-e", " ".join(ssh_parts)])
-        if fetch:
-            # swap local and target for fetch
-            cmd.extend([target, local_path])
-        else:
-            cmd.extend([local_path, target])
-        return cmd
-
-    elif tool == "scp":
-        # scp -F <config> [options] [-r] local target
-        cmd = ["scp", *_ssh_connect_opts(ssh_config_path, test)]
-        # Add ProxyJump if targeting a VM via the ssh_config_host
-        if vm_user_ip[0] is not None and vm_user_ip[1] is not None:
-            cmd.extend(["-o", f"ProxyJump={ssh_config_host}"])
-
-        # If local_path exists and is a directory, add recursive flag
-        try:
-            if os.path.isdir(local_path):
-                cmd.append("-r")
-        except OSError:
-            log.warning(
-                f"Could not check whether local path is a directory: {local_path}"
-            )
-
-        if fetch:
-            # swap local and target for fetch
-            cmd.extend([target, local_path])
-        else:
-            cmd.extend([local_path, target])
-        return cmd
-
-    else:
-        raise ValueError(f"Unsupported copy tool: {copy_tool}. Supported: scp, rsync")
-
-
 async def run_ssh(
     ssh_command: Sequence[str],
     *,
@@ -233,17 +139,51 @@ async def run_remote_copy(
     logger: Logger | None = None,
 ) -> tuple[str, int]:
     """Copy a file or directory to/from a remote host."""
-    copy_command = create_copy_remote_command(
-        ssh_config_path,
-        ssh_hostname,
-        local_path,
-        remote_path,
-        copy_tool=copy_tool,
-        vm_user_ip=vm_user_ip,
-        test=test,
-        fetch=fetch,
+    tool = (copy_tool or "scp").lower()
+
+    # Build target string (user@ip:remote_path) or host:remote_path
+    target_host = (
+        ssh_hostname
+        if vm_user_ip[0] is None or vm_user_ip[1] is None
+        else f"{vm_user_ip[0]}@{vm_user_ip[1]}"
     )
-    return await run_ssh(copy_command, logger=logger)
+    target = f"{target_host}:{remote_path}"
+
+    match tool:
+        case "rsync":
+            # rsync -azP -e "ssh ..." local target
+            cmd = ["rsync", "-azP"]
+            # Build ssh command string for -e
+            ssh_parts = ["ssh"] + _ssh_connect_opts(ssh_config_path, test)
+            # If using a jump to reach a VM, add the ProxyJump
+            if vm_user_ip[0] is not None and vm_user_ip[1] is not None:
+                ssh_parts.extend(["-o", f"ProxyJump={ssh_hostname}"])
+            # Join ssh parts into a single string for rsync -e
+            cmd.extend(["-e", " ".join(ssh_parts)])
+            cmd.extend([target, local_path] if fetch else [local_path, target])
+        case "scp":
+            # scp -F <config> [options] [-r] local target
+            cmd = ["scp", *_ssh_connect_opts(ssh_config_path, test)]
+            # Add ProxyJump if targeting a VM via ssh_hostname
+            if vm_user_ip[0] is not None and vm_user_ip[1] is not None:
+                cmd.extend(["-o", f"ProxyJump={ssh_hostname}"])
+
+            # If local_path exists and is a directory, add recursive flag
+            try:
+                if os.path.isdir(local_path):
+                    cmd.append("-r")
+            except OSError:
+                log.warning(
+                    f"Could not check whether local path is a directory: {local_path}"
+                )
+
+            cmd.extend([target, local_path] if fetch else [local_path, target])
+        case _:
+            raise ValueError(
+                f"Unsupported copy tool: {copy_tool}. Supported: scp, rsync"
+            )
+
+    return await run_ssh(cmd, logger=logger)
 
 
 async def execute_command(
