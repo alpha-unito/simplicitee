@@ -26,6 +26,7 @@ from simplicitee.utils.images import (
     safe_umount,
 )
 from simplicitee.utils.kbs import provision_kbs_resource
+from simplicitee.utils.paths import require_tools
 from simplicitee.utils.ssh import execute_local_command
 
 log = get_logger("simplicitee", level=logging.INFO)
@@ -66,6 +67,24 @@ def prepare_data(step_name: str, data_file: str) -> None:
 
     if not os.path.exists(data_file):
         raise LocalFileError(f"Data file does not exist: {data_file}")
+
+    # External tools required by this command (image + LUKS + mount helpers).
+    require_tools(
+        "qemu-img",
+        "qemu-nbd",
+        "modprobe",
+        "cryptsetup",
+        "mkfs.ext4",
+        "blkid",
+        "mount",
+        "umount",
+        "mountpoint",
+        "head",
+        "du",
+        "cp",
+        "chown",
+        "ls",
+    )
 
     # Load the TOML file with disk specifications
     log.info(f"Loading disk specifications from: {data_file}")

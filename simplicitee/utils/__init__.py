@@ -1,4 +1,4 @@
-"""Utility subpackage for simplicitee.
+"""Utility subpackage for SimpliciTEE.
 
 Expose commonly used utilities from this package so callers can import
 `from simplicitee.utils import get_logger`.

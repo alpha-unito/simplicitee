@@ -11,6 +11,7 @@ from simplicitee import STEE_IMAGE_NAME
 from simplicitee.utils import get_logger, paths
 from simplicitee.utils.configuration_file import ConfigManager
 from simplicitee.utils.exception import LocalFileError, ValidationError
+from simplicitee.utils.paths import require_tools
 
 log = get_logger("simplicitee", level=logging.INFO)
 
@@ -140,9 +141,12 @@ def prepare_image(
     Args:
         step_name (str): The step name used to identify the configuration folder under the steps folder.
     """
-    step_folder_path = paths.get_step_folder(step_name)
+    # External tools required by this command.
+    mkisofs_cmd = "genisoimage" if os.name == "posix" else "mkisofs"
+    require_tools(mkisofs_cmd, "qemu-system-x86_64")
 
     # Fetch paths
+    step_folder_path = paths.get_step_folder(step_name)
     image = os.path.join(step_folder_path, STEE_IMAGE_NAME)
     user_data = os.path.join(step_folder_path, "user-data")
     meta_data = os.path.join(step_folder_path, "meta-data")

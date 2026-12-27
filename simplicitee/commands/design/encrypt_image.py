@@ -27,6 +27,7 @@ from simplicitee.utils.images import (
     safe_mount,
 )
 from simplicitee.utils.kbs import provision_kbs_resource
+from simplicitee.utils.paths import require_tools
 from simplicitee.utils.ssh import execute_local_command
 
 log = get_logger("simplicitee", level=logging.INFO)
@@ -105,6 +106,30 @@ def encrypt_image(step_name: str, integrity: bool = False) -> None:
     config_file_path = paths.get_step_config_file(step_name)
     if not os.path.exists(config_file_path):
         raise LocalFileError(f"Configuration file does not exist: {config_file_path}")
+
+    # External tools required by this command (image + partition + LUKS helpers).
+    require_tools(
+        "qemu-img",
+        "qemu-nbd",
+        "modprobe",
+        "fdisk",
+        "blkid",
+        "parted",
+        "mkfs.vfat",
+        "mkfs.ext4",
+        "cryptsetup",
+        "mount",
+        "umount",
+        "mountpoint",
+        "rsync",
+        "cp",
+        "mkdir",
+        "chmod",
+        "chroot",
+        "mv",
+        "head",
+        "ls",
+    )
 
     mgr = ConfigManager(config_file_path)
     cfg = mgr.load()

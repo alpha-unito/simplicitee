@@ -4,7 +4,7 @@ from __future__ import annotations
 
 
 class SimpliciTEEError(Exception):
-    """Base class for all simpliciTEE-specific errors."""
+    """Base class for all SimpliciTEE-specific errors."""
 
 
 class ConfigurationError(SimpliciTEEError):

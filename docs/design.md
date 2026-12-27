@@ -3,13 +3,15 @@
 The design phase prepares a VM and its data for execution on a remote
 provider. Step configuration is stored under `~/.simplicitee`.
 
-## `init`
+Design commands live under the `stee step` group and take the step name as a
+positional argument.
+
+## `stee step init`
 
 Initialize a step and create its `conf.toml`:
 
 ```bash
-stee init \
-  --step_name test_SNP \
+stee step init test_SNP \
   --ssh_config_path ~/.ssh/config \
   --host_name santis-2.maas \
   --hypervisor /usr/local/bin/qemu-system-x86_64 \
@@ -17,18 +19,18 @@ stee init \
   --hardware_type snp
 ```
 
-The SSH host must be resolvable from the supplied SSH configuration. OpenSSH
-proxy jumps are supported. `hardware_type` can be `nocc`, `snp`, or `tdx`;
+The step name is optional and, when omitted, falls back to a timestamp. The
+SSH host must be resolvable from the supplied SSH configuration. OpenSSH proxy
+jumps are supported. `hardware_type` can be `nocc`, `snp`, or `tdx`;
 hardware-specific options such as `--cpu_family EPYC-v4` may also be supplied.
 
-## `prepare-image`
+## `stee step prepare-image`
 
 `init` creates cloud-init `user-data` and `meta-data` files in
 `~/.simplicitee/steps/STEP_NAME/`. Prepare the image locally with:
 
 ```bash
-stee prepare-image \
-  --step_name test_SNP \
+stee step prepare-image test_SNP \
   --ncpu 4 \
   --memory 4096 \
   --hostname test_SNP \
@@ -38,23 +40,23 @@ stee prepare-image \
   --password 1234
 ```
 
-`--password` is intended for testing configurations. If cloud-init has
-already been used, run `sudo cloud-init clean` and reboot before preparing the
-image again.
+`--password` is intended for testing configurations. If cloud-init has already
+been used, run `sudo cloud-init clean` and reboot before preparing the image
+again.
 
-## `encrypt-image`
+## `stee step encrypt-image`
 
 Encrypt the VM disk with LUKS and a generated key:
 
 ```bash
-sudo stee encrypt-image --step_name test_SNP --integrity
+sudo stee step encrypt-image test_SNP --integrity
 ```
 
 The `--integrity` option enables integrity protection (for example,
 `hmac-sha256`). Integrity-protected images consume the full virtual disk size
 during creation.
 
-## `prepare-data`
+## `stee step prepare-data`
 
 Create additional data disks from a TOML configuration:
 
@@ -79,20 +81,18 @@ overhead = 0
 VM, and `overhead` reserves additional disk space:
 
 ```bash
-sudo stee prepare-data \
-  --step_name test_SNP \
+sudo stee step prepare-data test_SNP \
   --data_file path_to_config_data.toml
 ```
 
 Encryption and integrity keys are generated and managed by SimpliciTEE.
 
-## `move`
+## `stee step move`
 
 Copy selected images and data disks to the remote provider:
 
 ```bash
-stee move \
-  --step_name test_SNP \
+stee step move test_SNP \
   --copy_tool rsync \
   --plain_image \
   --enc_image \
@@ -103,12 +103,12 @@ stee move \
 `--copy_tool` can be `scp` or `rsync`; the latter must be available remotely.
 The image and disk flags select which artifacts to copy.
 
-## `clean`
+## `stee step clean`
 
 Irreversibly remove a step locally, remotely, or both:
 
 ```bash
-stee clean --step_name test_SNP --local --remote
+stee step clean test_SNP --local --remote
 ```
 
 Removing only the local step deletes its configuration and prevents later

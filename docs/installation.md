@@ -10,7 +10,6 @@ SimpliciTEE runs locally on the user's machine and requires:
 - `rsync`
 - `nbd`
 - `openssl`
-- `cargo`
 
 Install the Python package with `uv`:
 
@@ -25,13 +24,12 @@ The package exposes the `stee` command:
 uv run stee --help
 ```
 
-The `encrypt-image` and `prepare-data` commands operate on block devices,
-LUKS volumes, and mount points, and `replicate` copies step folders while
-preserving root-owned permissions. Run them explicitly with root privileges,
-for example:
+The `step` commands `encrypt-image`, `prepare-data`, and `replicate` operate on
+block devices, LUKS volumes, and mount points, and preserve root-owned
+permissions. Run them explicitly with root privileges, for example:
 
 ```bash
-sudo stee encrypt-image ...
-sudo stee prepare-data ...
-sudo stee replicate ...
+sudo stee step encrypt-image ...
+sudo stee step prepare-data ...
+sudo stee step replicate ...
 ```

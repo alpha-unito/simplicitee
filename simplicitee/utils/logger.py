@@ -1,4 +1,4 @@
-"""Simple reusable logger for simplicitee.
+"""Simple reusable logger for SimpliciTEE.
 
 Provides a get_logger(name) function that returns a configured
 logging.Logger. Handlers are added only once per logger name.

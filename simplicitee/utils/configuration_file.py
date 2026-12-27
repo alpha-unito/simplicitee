@@ -1,4 +1,4 @@
-"""Utilities for reading, validating, and managing Simplicitee TOML configs.
+"""Utilities for reading, validating, and managing SimpliciTEE TOML configs.
 
 This module defines Pydantic models that describe the expected configuration
 schema (top-level sections: ``remote_config``, ``attestation``, ``runtime``,
@@ -19,15 +19,15 @@ See the classes and method docstrings below for examples and usage details.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Literal, Self, get_args
+from typing import Any, Literal, Self
 
 import tomlkit
 from pydantic import BaseModel, ValidationError, model_validator
 
+from simplicitee import STEE_SUPPORTED_TEE_TYPES
 from simplicitee.utils import paths
 
 HardwareType = Literal["nocc", "snp", "tdx"]
-HARDWARE_KEYS = tuple(get_args(HardwareType))
 
 
 class RemoteConfig(BaseModel):
@@ -97,7 +97,7 @@ class Config(BaseModel):
     @model_validator(mode="after")
     def validate_hardware_singleton(self) -> Self:
         hw = self.remote_config.hardware_type
-        sections = {k: getattr(self, k) for k in HARDWARE_KEYS}
+        sections = {k: getattr(self, k) for k in STEE_SUPPORTED_TEE_TYPES}
         present = [k for k, v in sections.items() if v is not None]
         if len(present) != 1 or present[0] != hw:
             raise ValueError(
@@ -278,7 +278,7 @@ class ConfigManager:
         remote_config["hardware_type"] = hardware_type
 
         # Reset all sections, set only the chosen one
-        for key in HARDWARE_KEYS:
+        for key in STEE_SUPPORTED_TEE_TYPES:
             data[key] = None
         data[hardware_type] = self._build_hw_section(hardware_type, hardware_opts)
 
