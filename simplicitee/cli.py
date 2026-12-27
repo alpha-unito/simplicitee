@@ -4,6 +4,7 @@ import sys
 
 import click
 
+from simplicitee import STEE_SUPPORTED_TEE_TYPES
 from simplicitee.commands.design.clean import clean as clean_command
 from simplicitee.commands.design.encrypt_image import (
     encrypt_image as encrypt_image_command,
@@ -29,6 +30,20 @@ from simplicitee.commands.runtime.inspect import (
 from simplicitee.commands.runtime.start import deploy_vm as deploy_vm_command
 from simplicitee.commands.runtime.status import status as status_command
 from simplicitee.commands.runtime.stop import teardown_vm as teardown_vm_command
+from simplicitee.commands.setup.attestation import build as attestation_build
+from simplicitee.commands.setup.attestation import clean as attestation_clean
+from simplicitee.commands.setup.attestation import start as attestation_start
+from simplicitee.commands.setup.attestation import status as attestation_status
+from simplicitee.commands.setup.attestation import stop as attestation_stop
+from simplicitee.commands.setup.image import clean_base as image_clean
+from simplicitee.commands.setup.image import fetch as image_fetch
+from simplicitee.commands.setup.image import grow as image_grow
+from simplicitee.commands.setup.image import shrink as image_shrink
+from simplicitee.commands.setup.init import init as setup_init
+from simplicitee.commands.setup.init import uninstall as setup_uninstall
+from simplicitee.commands.setup.tee import bake as tee_bake
+from simplicitee.commands.setup.tee import build_boot as tee_build_boot
+from simplicitee.commands.setup.tee import clean as tee_clean
 from simplicitee.utils.configuration_file import HardwareType
 from simplicitee.utils.exception import SimpliciTEEError
 
@@ -61,7 +76,212 @@ def stee() -> None:
     pass
 
 
-@stee.command()
+# ---------------------------------------------------------------------------
+# Setup phase: init / uninstall
+# ---------------------------------------------------------------------------
+
+
+@stee.command(name="init")
+def init() -> None:
+    """Initialize the SimpliciTEE home directory layout."""
+    setup_init()
+
+
+@stee.command(name="uninstall")
+def uninstall() -> None:
+    """Uninstall SimpliciTEE and remove all configurations and images."""
+    try:
+        setup_uninstall()
+    except (subprocess.CalledProcessError, PermissionError, OSError) as e:
+        raise click.ClickException(
+            f"{e}\n"
+            "Removing all configurations and images may require root "
+            "privileges if any artifacts were built with sudo. "
+            "Re-run it with: `sudo stee uninstall`"
+        )
+
+
+# ---------------------------------------------------------------------------
+# Setup phase: attestation
+# ---------------------------------------------------------------------------
+
+
+@stee.group()
+def attestation() -> None:
+    """Build, run and clean the attestation infrastructure."""
+
+
+@attestation.command(name="build")
+@click.option(
+    "--host_ip", required=True, help="Host IP where attestation services run."
+)
+def attestation_build_cmd(host_ip: str) -> None:
+    """Build the Trustee attestation components and kbs-client."""
+    try:
+        attestation_build(host_ip)
+    except (subprocess.CalledProcessError, PermissionError, OSError) as e:
+        raise click.ClickException(
+            f"{e}\n"
+            "This command requires root privileges. "
+            f"Re-run it with: `sudo stee attestation build --host_ip {host_ip}`"
+        )
+
+
+@attestation.command(name="start")
+def attestation_start_cmd() -> None:
+    """Start the Trustee components (KBS, AS and RVPS)."""
+    attestation_start()
+
+
+@attestation.command(name="stop")
+def attestation_stop_cmd() -> None:
+    """Stop the Trustee components (KBS, AS and RVPS)."""
+    attestation_stop()
+
+
+@attestation.command(name="status")
+def attestation_status_cmd() -> None:
+    """Show the status of the Trustee components (KBS, AS and RVPS)."""
+    attestation_status()
+
+
+@attestation.command(name="clean")
+def attestation_clean_cmd() -> None:
+    """Stop and remove the Trustee components (KBS, AS and RVPS)."""
+    try:
+        attestation_clean()
+    except (subprocess.CalledProcessError, PermissionError, OSError) as e:
+        raise click.ClickException(
+            f"{e}\n"
+            "This command requires root privileges to remove root-owned "
+            "artifacts. Re-run it with: `sudo stee attestation clean`"
+        )
+
+
+# ---------------------------------------------------------------------------
+# Setup phase: image
+# ---------------------------------------------------------------------------
+
+
+@stee.group()
+def image() -> None:
+    """Build the base Ubuntu and TEE-capable images."""
+
+
+@image.command(name="fetch")
+@click.option("--url", default=None, help="Override the cloud image download URL.")
+def image_fetch_cmd(url: str | None) -> None:
+    """Download the base cloud image."""
+    image_fetch(url)
+
+
+@image.command(name="grow")
+@click.option("--size_gb", default=None, type=int, help="Final image size in GB.")
+def image_grow_cmd(size_gb: int | None) -> None:
+    """Resize the base cloud image and grow its root partition."""
+    try:
+        image_grow(size_gb)
+    except (subprocess.CalledProcessError, PermissionError, OSError) as e:
+        flags = f" --size_gb {size_gb}" if size_gb else ""
+        raise click.ClickException(
+            f"{e}\n"
+            "This command requires root privileges. "
+            f"Re-run it with: `sudo stee image grow{flags}`"
+        )
+
+
+@image.command(name="clean")
+@click.option(
+    "--tee",
+    default=None,
+    type=click.Choice(STEE_SUPPORTED_TEE_TYPES),
+    help="TEE to clean; omit to clean the base image.",
+)
+def image_clean_cmd(tee: str | None) -> None:
+    """Clean the base cloud image or a TEE-specific image."""
+    if tee is None:
+        image_clean()
+    else:
+        try:
+            tee_clean(tee)
+        except (subprocess.CalledProcessError, PermissionError, OSError) as e:
+            raise click.ClickException(
+                f"{e}\n"
+                "Removing TEE-specific components may require root privileges "
+                "if they were built with sudo. "
+                f"Re-run it with: `sudo stee image clean --tee {tee}`"
+            )
+
+
+@image.command(name="bake")
+@click.option(
+    "--tee",
+    required=True,
+    type=click.Choice(STEE_SUPPORTED_TEE_TYPES),
+    help="Target TEE to bake.",
+)
+def image_bake_cmd(tee: str) -> None:
+    """Bake the cloud image for a target TEE."""
+    try:
+        tee_bake(tee)
+    except (subprocess.CalledProcessError, PermissionError, OSError) as e:
+        raise click.ClickException(
+            f"{e}\n"
+            "This command requires root privileges. "
+            f"Re-run it with: `sudo stee image bake --tee {tee}`"
+        )
+
+
+@image.command(name="shrink")
+@click.option(
+    "--tee",
+    required=True,
+    type=click.Choice(STEE_SUPPORTED_TEE_TYPES),
+    help="Target TEE to shrink.",
+)
+def image_shrink_cmd(tee: str) -> None:
+    """Shrink the baked image for a target TEE."""
+    try:
+        image_shrink(tee)
+    except (subprocess.CalledProcessError, PermissionError, OSError) as e:
+        raise click.ClickException(
+            f"{e}\n"
+            "This command requires root privileges. "
+            f"Re-run it with: `sudo stee image shrink --tee {tee}`"
+        )
+
+
+@image.command(name="build_boot")
+@click.option(
+    "--tee",
+    required=True,
+    type=click.Choice(STEE_SUPPORTED_TEE_TYPES),
+    help="Target TEE to build boot components for.",
+)
+def image_build_boot_cmd(tee: str) -> None:
+    """Build the boot components (OVMF and measurement tool) for a TEE."""
+    try:
+        tee_build_boot(tee)
+    except (subprocess.CalledProcessError, PermissionError, OSError) as e:
+        raise click.ClickException(
+            f"{e}\n"
+            "This command requires root privileges. "
+            f"Re-run it with: `sudo stee image build_boot --tee {tee}`"
+        )
+
+
+# ---------------------------------------------------------------------------
+# Design + runtime phases: stee step
+# ---------------------------------------------------------------------------
+
+
+@stee.group()
+def step() -> None:
+    """Prepare and manage a step (design + runtime phases)."""
+
+
+@step.command(name="init")
+@click.argument("step_name", required=False)
 @click.option(
     "--ssh_config_path",
     required=True,
@@ -78,15 +298,14 @@ def stee() -> None:
     default="/usr/bin/qemu-system-x86_64",
     help="Path to the hypervisor (qemu-system-x86_64).",
 )
-@click.option("--step_name", default="", help="Optional step name.")
 @click.option("--cpu_family", default=None, help="CPU family (for SNP hardware type).")
-def init(
+def step_init(
+    step_name: str | None,
     ssh_config_path: str,
     host_name: str,
     home_folder: str,
     hardware_type: HardwareType,
-    hypervisor: str,
-    step_name: str,
+    hypervisor: str = "/usr/bin/qemu-system-x86_64",
     cpu_family: str | None = None,
 ) -> None:
     """Initialize the step configuration file."""
@@ -99,13 +318,13 @@ def init(
         home_folder,
         hardware_type,
         hypervisor,
-        step_name,
+        step_name or "",
         hardware_opts=hardware_opts,
     )
 
 
-@stee.command()
-@click.option("--step_name", required=True, help="Step name.")
+@step.command(name="prepare-image")
+@click.argument("step_name", required=True)
 @click.option(
     "--ncpu", required=True, type=int, help="Number of CPUs to allocate for the VM."
 )
@@ -154,8 +373,8 @@ def prepare_image(
     )
 
 
-@stee.command()
-@click.option("--step_name", required=True, help="Step name.")
+@step.command(name="prepare-data")
+@click.argument("step_name", required=True)
 @click.option(
     "--data_file",
     required=True,
@@ -170,13 +389,13 @@ def prepare_data(step_name: str, data_file: str) -> None:
         raise click.ClickException(
             f"{e}\n"
             "This command requires root privileges. "
-            f"Re-run it with: `sudo stee prepare-data --step_name {step_name} "
+            f"Re-run it with: `sudo stee step prepare-data {step_name} "
             f"--data_file {data_file}`"
         )
 
 
-@stee.command()
-@click.option("--step_name", required=True, help="Step name.")
+@step.command(name="encrypt-image")
+@click.argument("step_name", required=True)
 @click.option(
     "--integrity", default=False, is_flag=True, help="Enable LUKS integrity protection."
 )
@@ -189,12 +408,12 @@ def encrypt_image(step_name: str, integrity: bool = False) -> None:
         raise click.ClickException(
             f"{e}\n"
             "This command requires root privileges. "
-            f"Re-run it with: `sudo stee encrypt-image --step_name {step_name}{flags}`"
+            f"Re-run it with: `sudo stee step encrypt-image {step_name}{flags}`"
         )
 
 
-@stee.command()
-@click.option("--step_name", required=True, help="Step name.")
+@step.command(name="clean")
+@click.argument("step_name", required=True)
 @click.option(
     "--local",
     default=False,
@@ -212,8 +431,8 @@ def clean(step_name: str, local: bool = False, remote: bool = False) -> None:
     asyncio.run(clean_command(step_name, local=local, remote=remote))
 
 
-@stee.command()
-@click.option("--step_name", required=True, help="Step name.")
+@step.command(name="move")
+@click.argument("step_name", required=True)
 @click.option(
     "--copy_tool",
     default="scp",
@@ -261,8 +480,8 @@ def move(
     )
 
 
-@stee.command()
-@click.option("--step_name", required=True, help="Step name.")
+@step.command(name="replicate")
+@click.argument("step_name", required=True)
 @click.option(
     "--nreplicas", required=True, type=int, help="Number of replicas to create."
 )
@@ -274,12 +493,12 @@ def replicate(step_name: str, nreplicas: int) -> None:
         raise click.ClickException(
             f"{e}\n"
             "This command requires root privileges. "
-            f"Re-run it with: `sudo stee replicate --step_name {step_name} "
+            f"Re-run it with: `sudo stee step replicate {step_name} "
             f"--nreplicas {nreplicas}`"
         )
 
 
-@stee.command(name="start")
+@step.command(name="start")
 @click.argument("step_name", required=True)
 @click.option(
     "--vcpu", required=True, type=int, help="Number of vCPUs to allocate for the VM."
@@ -323,7 +542,7 @@ def deploy_vm(
     )
 
 
-@stee.command(name="stop")
+@step.command(name="stop")
 @click.argument("step_name", required=True)
 @click.option(
     "--force",
@@ -336,7 +555,7 @@ def teardown_vm(step_name: str, force: bool = False) -> None:
     asyncio.run(teardown_vm_command(step_name, force=force))
 
 
-@stee.command(name="exec")
+@step.command(name="exec")
 @click.option("--test", default=True, is_flag=True, help="Run in test mode.")
 @click.option("--quiet", default=False, is_flag=True, help="Run in quiet mode.")
 @click.option(
@@ -368,14 +587,14 @@ def execute_on_vm(
     sys.exit(returncode)
 
 
-@stee.command(name="attach")
+@step.command(name="attach")
 @click.argument("step_name", required=True)
 def attach_vm(step_name: str) -> None:
     """Attach the local terminal to the VM via SSH (interactive session)."""
     asyncio.run(attach_command(step_name))
 
 
-@stee.command(name="copy")
+@step.command(name="copy")
 @click.argument("step_name", required=True)
 @click.option("--local_file", required=True)
 @click.option("--remote_file", required=True)
@@ -413,7 +632,7 @@ def copy(
         print(stdout)
 
 
-@stee.command(name="inspect")
+@step.command(name="inspect")
 @click.argument("step_name", required=True)
 @click.option("--quiet", default=True, is_flag=True, help="Run in quiet mode.")
 def inspect_vm(step_name: str, quiet: bool = True) -> VMInfo:
@@ -421,7 +640,7 @@ def inspect_vm(step_name: str, quiet: bool = True) -> VMInfo:
     return asyncio.run(inspect_vm_command(step_name, quiet=quiet))
 
 
-@stee.command(name="status")
+@step.command(name="status")
 @click.argument("step_name", required=False)
 @click.option(
     "--check_remote",

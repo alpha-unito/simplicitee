@@ -5,15 +5,15 @@ SimpliciTEE is Python tooling for preparing, building, and managing confidential
 ## Repository structure
 
 - `simplicitee/cli.py` is the `stee` Click entrypoint; commands wrap async functions with `asyncio.run(...)`.
-- `simplicitee/commands/design/` contains local setup and image/data preparation commands.
+- `simplicitee/commands/design/` contains local step configuration, image, and data preparation commands.
+- `simplicitee/commands/setup/` contains attestation and image provisioning logic (init, attestation, image, tee).
 - `simplicitee/commands/runtime/` contains remote VM operations.
 - `simplicitee/utils/` contains SSH, image, configuration, KBS, path, and logging helpers.
 - `streamflow/` is the `SimpliciTEEStreamFlowPlugin` package.
-- `setup/` contains shell-script infrastructure for attestation and image provisioning.
 
 ## Important constraints
 
-- `prepare_data` and `encrypt_image` operate on block devices, LUKS volumes, and mount points. They require explicit root privileges, for example `sudo stee prepare-data ...`; do not add automatic elevation or reintroduce the removed `run_root` helper.
+- `prepare_data` and `encrypt_image` operate on block devices, LUKS volumes, and mount points. They require explicit root privileges, for example `sudo stee step prepare-data ...`; do not add automatic elevation or reintroduce the removed `run_root` helper.
 - Keep SSH operations on the OpenSSH binary through `run_ssh` and `create_ssh_command`. Do not replace them with `asyncssh`.
 - Prefer standard-library file operations such as `os.chmod`, `os.makedirs`, `os.urandom`, `shutil.copy2`, and `shutil.copytree` over subprocesses for trivial file operations. Device, cryptsetup, filesystem, mount, and rsync operations remain external commands.
 - SimpliciTEE supports Python 3.11–3.15. Format for Python 3.11 and follow `pyupgrade --py311-plus` conventions.

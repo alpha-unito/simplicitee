@@ -61,6 +61,57 @@ sudo chmod 0755 /usr/local/libexec/qemu-bridge-helper
 sudo setcap cap_net_admin+ep /usr/local/libexec/qemu-bridge-helper
 ```
 
-The provider must then create the `virsh` network. The repository includes
-`setup/cloud/network.sh`, which accepts a `network.xml` defining the coupled
-MAC/IP addresses.
+The provider must then create the `virsh` network that couples the VM MAC
+addresses to static IPs. A sample NAT network definition (`network.xml`) that
+reserves a `192.168.122.0/24` range and pins specific MAC addresses to static
+IPs for each `step` is:
+
+```xml
+<network>
+  <name>test</name>
+  <forward mode='nat'/>
+  <bridge name='virbr0' stp='on' delay='0'/>
+  <mac address='52:54:00:52:6c:51'/>
+  <ip address='192.168.122.1' netmask='255.255.255.0'>
+    <dhcp>
+      <range start='192.168.122.2' end='192.168.122.254'/>
+      <host mac='52:54:00:12:34:56' ip='192.168.122.100'/>
+      <host mac='52:54:00:12:34:57' ip='192.168.122.101'/>
+      <host mac='52:54:00:12:34:58' ip='192.168.122.102'/>
+      <host mac='52:54:00:12:34:59' ip='192.168.122.103'/>
+      <host mac='52:54:00:12:34:5a' ip='192.168.122.104'/>
+      <host mac='52:54:00:12:34:5b' ip='192.168.122.105'/>
+      <host mac='52:54:00:12:34:5c' ip='192.168.122.106'/>
+      <host mac='52:54:00:12:34:5d' ip='192.168.122.107'/>
+      <host mac='52:54:00:12:34:5e' ip='192.168.122.108'/>
+      <host mac='52:54:00:12:34:5f' ip='192.168.122.109'/>
+    </dhcp>
+  </ip>
+</network>
+```
+
+Import and start it with `virsh` (use `dpkg -l libvirt-daemon-system` to
+confirm libvirtd is available, and start it with `sudo systemctl start
+libvirtd` if needed). The following workflow is idempotent: if a network with
+the same `<name>` already exists, it is destroyed and undefined before the new
+definition is imported, so it can be re-run safely:
+
+```bash
+NET_NAME="test"                          # must match <name> in the XML
+XML="/path/to/network.xml"
+VIRSH="${VIRSH:-virsh --connect qemu:///system}"
+
+# Replace the network if it already exists.
+if $VIRSH net-info "$NET_NAME" >/dev/null 2>&1; then
+  $VIRSH net-destroy "$NET_NAME" || true
+  $VIRSH net-undefine "$NET_NAME"
+fi
+
+$VIRSH net-define "$XML"
+$VIRSH net-autostart "$NET_NAME"   # start automatically on boot
+$VIRSH net-start "$NET_NAME"
+$VIRSH net-dumpxml "$NET_NAME"
+```
+
+The `<uuid>` in a real definition is optional — libvirt assigns one on import —
+and the `<host>` entries map each VM's MAC address to its assigned static IP.

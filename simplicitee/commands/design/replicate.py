@@ -8,6 +8,7 @@ from simplicitee.utils.configuration_file import (
     reset_runtime_config,
 )
 from simplicitee.utils.exception import RemoteOperationError
+from simplicitee.utils.paths import require_tools
 from simplicitee.utils.ssh import (
     create_ssh_command,
     execute_local_command,
@@ -18,6 +19,9 @@ log = get_logger("simplicitee", level=logging.INFO)
 
 
 async def replicate(step_name: str, nreplicas: int) -> None:
+    # External tool required for local replication.
+    require_tools("rsync")
+
     # load the configuration file
     cfg = load_step_config(step_name)
 

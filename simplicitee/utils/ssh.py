@@ -299,15 +299,21 @@ def execute_local_command(
     logger: Logger | None = None,
     check: bool = True,
     capture_output: bool = True,
+    cwd: str | None = None,
 ) -> subprocess.CompletedProcess[bytes]:
     """Execute a local shell command synchronously."""
     if isinstance(command, str):
         result = subprocess.run(
-            command, shell=True, capture_output=capture_output, check=False, text=False
+            command,
+            shell=True,
+            capture_output=capture_output,
+            check=False,
+            text=False,
+            cwd=cwd,
         )
     else:
         result = subprocess.run(
-            command, capture_output=capture_output, check=False, text=False
+            command, capture_output=capture_output, check=False, text=False, cwd=cwd
         )
 
     if logger and capture_output:
